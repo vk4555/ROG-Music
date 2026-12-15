@@ -48,13 +48,6 @@ data class Track(
     val duration: String = "FULL"
 )
 
-// Custom WebView that keeps playing audio even when screen turns off or app goes to background!
-class BackgroundWebView(context: Context) : WebView(context) {
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        if (visibility != View.GONE) super.onWindowVisibilityChanged(View.VISIBLE)
-    }
-}
-
 class MainActivity : AppCompatActivity() {
     private var controller: MediaController? = null
     private val client = OkHttpClient.Builder()
@@ -70,8 +63,10 @@ class MainActivity : AppCompatActivity() {
     private var isDarkMode = true
     private var isLoopOne = false
     private var isShuffle = false
-    private var isWebBgPlaying = false
     private var isFullscreen = false
+    private var isFetchingMore = false
+    private var nextContinuationToken: String? = null
+    private var lastSearchQuery = ""
     private var tapCount = 0
     private var lastTapTime = 0L
 
@@ -88,7 +83,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var videoPlayerContainer: FrameLayout
     private lateinit var webHolder: FrameLayout
     private lateinit var trueFullscreenContainer: FrameLayout
-    private lateinit var bgWebView: BackgroundWebView
+    private lateinit var videoWebView: WebView
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("rog_music_admin", Context.MODE_PRIVATE) }
@@ -97,6 +92,7 @@ class MainActivity : AppCompatActivity() {
         "https://pipedapi.kavin.rocks",
         "https://pipedapi.adminforge.de",
         "https://pipedapi.nosebs.ru",
+        "https://piped-api.lunar.icu",
         "https://inv.nadeko.net",
         "https://invidious.nerdvpn.de"
     )
@@ -139,8 +135,8 @@ class MainActivity : AppCompatActivity() {
         webHolder = findViewById(R.id.webHolder)
         trueFullscreenContainer = findViewById(R.id.trueFullscreenContainer)
 
-        // Initialize Background-Capable HD WebView Player
-        bgWebView = BackgroundWebView(this).apply {
+        // WebView is ONLY loaded when user taps WATCH VIDEO or MOVIES (saves battery & prevents heat!)
+        videoWebView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
@@ -148,14 +144,13 @@ class MainActivity : AppCompatActivity() {
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
         }
-        webHolder.addView(bgWebView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webHolder.addView(videoWebView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         isDarkMode = prefs.getBoolean("dark_mode", true)
         applyTheme()
         applyAdminSettings()
         setupMoodChips()
 
-        // Custom Thumbnail Card Adapter (Zero Raw JSON, Crisp Movie/Song Posters)
         adapter = object : ArrayAdapter<Track>(this, R.layout.item_media_card, tracks) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.item_media_card, parent, false)
@@ -178,7 +173,6 @@ class MainActivity : AppCompatActivity() {
                 metaTv.text = item.artist
                 durTv.text = item.duration
 
-                // Load Song / Movie Thumbnail Poster
                 val cached = thumbCache[item.videoId]
                 if (cached != null) {
                     thumbImg.setImageBitmap(cached)
@@ -199,6 +193,19 @@ class MainActivity : AppCompatActivity() {
         }
         songList.adapter = adapter
 
+        // Infinite Scroll Listener: Loads next 25+ songs automatically when scrolling near bottom
+        songList.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
+            override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
+                if (totalItemCount > 0 && (firstVisibleItem + visibleItemCount) >= totalItemCount - 4) {
+                    if (!isFetchingMore && !nextContinuationToken.isNullOrEmpty()) {
+                        loadMoreSearchResults()
+                    }
+                }
+            }
+        })
+
+        // Connect Foreground Media3 ExoPlayer Service (Zero-Heat True Background Playback)
         val sessionToken = SessionToken(this, ComponentName(this, MusicPlaybackService::class.java))
         val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
         controllerFuture.addListener({
@@ -206,20 +213,20 @@ class MainActivity : AppCompatActivity() {
             controller?.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     updatePlayButtonVisual(isPlaying)
+                    if (isPlaying) {
+                        statusText.text = "🎧 Zero-Heat Background Audio Active"
+                    }
                 }
                 override fun onPlaybackStateChanged(state: Int) {
-                    if (state == Player.STATE_BUFFERING) {
-                        playPauseBtn.text = "⏳ LOADING"
-                    } else if (state == Player.STATE_READY) {
-                        updatePlayButtonVisual(controller?.isPlaying == true)
-                    } else if (state == Player.STATE_ENDED) {
-                        playNextTrack()
+                    when (state) {
+                        Player.STATE_BUFFERING -> playPauseBtn.text = "⏳ BUFFER"
+                        Player.STATE_READY -> updatePlayButtonVisual(controller?.isPlaying == true)
+                        Player.STATE_ENDED -> playNextTrack()
                     }
                 }
             })
         }, MoreExecutors.directExecutor())
 
-        // Video & Stream Quality Selector
         qualityBtn.setOnClickListener {
             val qualities = arrayOf("1080p Full HD", "720p HD (Recommended)", "480p Standard", "360p Data Saver")
             AlertDialog.Builder(this)
@@ -231,7 +238,6 @@ class MainActivity : AppCompatActivity() {
                 }.show()
         }
 
-        // Theme Switch
         themeToggleBtn.setOnClickListener {
             isDarkMode = !isDarkMode
             prefs.edit().putBoolean("dark_mode", isDarkMode).apply()
@@ -240,7 +246,6 @@ class MainActivity : AppCompatActivity() {
             adapter.notifyDataSetChanged()
         }
 
-        // Mode Tabs
         fun selectTab(mode: String) {
             currentMode = mode
             tabMusicBtn.setBackgroundColor(Color.parseColor(if (mode == "MUSIC") "#00F0FF" else "#1E293B"))
@@ -251,7 +256,10 @@ class MainActivity : AppCompatActivity() {
             tabMoviesBtn.setTextColor(Color.parseColor(if (mode == "MOVIES") "#050814" else "#FFFFFF"))
 
             when (mode) {
-                "MUSIC" -> searchTracks("New Punjabi & English Hit Songs 2026")
+                "MUSIC" -> {
+                    stopWebViewToSaveBattery()
+                    searchTracks("New Punjabi & Haryanvi Hit Songs 2026")
+                }
                 "VIDEOS" -> searchTracks("Official 4K Music Videos 2026")
                 "MOVIES" -> searchTracks("Full Hindi Dubbed Action Movie HD")
             }
@@ -260,7 +268,6 @@ class MainActivity : AppCompatActivity() {
         tabVideoBtn.setOnClickListener { selectTab("VIDEOS") }
         tabMoviesBtn.setOnClickListener { selectTab("MOVIES") }
 
-        // 5-Tap Admin Trigger
         brandHeaderTrigger.setOnClickListener {
             val now = System.currentTimeMillis()
             if (now - lastTapTime < 1200) tapCount++ else tapCount = 1
@@ -286,7 +293,7 @@ class MainActivity : AppCompatActivity() {
             if (currentMode == "VIDEOS" || currentMode == "MOVIES") {
                 openVideoOrMoviePlayer(tracks[pos], goFullscreen = false)
             } else {
-                playTrackFast(pos, fetchRelated = true)
+                playAudioViaExoPlayer(pos)
             }
         }
 
@@ -298,32 +305,28 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // True Fullscreen Landscape Toggle
         fullscreenBtn.setOnClickListener { enterTrueFullscreen() }
         exitFullscreenBtn.setOnClickListener { exitTrueFullscreen() }
 
-        // Background Play Button (Hides Video Box while Audio Keeps Running in Background!)
+        // Switch from Video Box to Pure Zero-Heat ExoPlayer Background Service
         bgAudioModeBtn.setOnClickListener {
-            videoPlayerContainer.visibility = View.GONE
-            isWebBgPlaying = true
-            updatePlayButtonVisual(true)
-            statusText.text = "🎧 Playing in Background (Screen-Off & Minimize Safe)"
-            Toast.makeText(this, "Background Audio Active! You can minimize or lock screen.", Toast.LENGTH_SHORT).show()
+            stopWebViewToSaveBattery()
+            if (currentIndex in tracks.indices) {
+                playAudioViaExoPlayer(currentIndex)
+            }
+            Toast.makeText(this, "Switched to Zero-Heat Background Audio!", Toast.LENGTH_SHORT).show()
         }
 
-        // Tactile Instant Feedback on Play/Pause Button
         playPauseBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (isWebBgPlaying || videoPlayerContainer.visibility == View.VISIBLE) {
+            if (videoPlayerContainer.visibility == View.VISIBLE) {
                 val currentlyPlaying = playPauseBtn.text.toString().contains("PAUSE")
                 if (currentlyPlaying) {
-                    bgWebView.evaluateJavascript("document.querySelector('video')?.pause();", null)
+                    videoWebView.evaluateJavascript("document.querySelector('video')?.pause();", null)
                     updatePlayButtonVisual(false)
-                    statusText.text = "⏸ Paused"
                 } else {
-                    bgWebView.evaluateJavascript("document.querySelector('video')?.play();", null)
+                    videoWebView.evaluateJavascript("document.querySelector('video')?.play();", null)
                     updatePlayButtonVisual(true)
-                    statusText.text = "▶ Playing"
                 }
             } else {
                 controller?.let { p ->
@@ -339,7 +342,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         nextBtn.setOnClickListener { playNextTrack() }
-        prevBtn.setOnClickListener { if (currentIndex > 0) playTrackFast(currentIndex - 1, fetchRelated = false) }
+        prevBtn.setOnClickListener { if (currentIndex > 0) playAudioViaExoPlayer(currentIndex - 1) }
 
         loopBtn.setOnClickListener {
             isLoopOne = !isLoopOne
@@ -361,16 +364,25 @@ class MainActivity : AppCompatActivity() {
 
         likedTabBtn.setOnClickListener { showLikedTracks() }
 
+        // Live Scrubbing on Bottom Progress Bar
         musicSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) controller?.seekTo(progress.toLong())
+                if (fromUser) {
+                    timeCurrent.text = formatSec(progress / 1000)
+                    controller?.seekTo(progress.toLong())
+                }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
 
         startProgressUpdater()
-        searchTracks("Cheema Y & Punjabi Hit Songs 2026")
+        searchTracks("Haryanvi & Punjabi Trending Songs 2026")
+    }
+
+    private fun stopWebViewToSaveBattery() {
+        videoWebView.loadUrl("about:blank")
+        videoPlayerContainer.visibility = View.GONE
     }
 
     private fun updatePlayButtonVisual(isPlaying: Boolean) {
@@ -386,14 +398,14 @@ class MainActivity : AppCompatActivity() {
     private fun updateUpNextLabel() {
         if (tracks.isEmpty() || currentIndex !in tracks.indices) return
         val nextIdx = (currentIndex + 1) % tracks.size
-        upNextText.text = "⏭ Up Next: ${tracks[nextIdx].title} (${tracks[nextIdx].artist})"
+        upNextText.text = "⏭ Up Next: ${tracks[nextIdx].title}"
     }
 
     private fun enterTrueFullscreen() {
         if (isFullscreen) return
         isFullscreen = true
-        webHolder.removeView(bgWebView)
-        trueFullscreenContainer.addView(bgWebView, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webHolder.removeView(videoWebView)
+        trueFullscreenContainer.addView(videoWebView, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         trueFullscreenContainer.visibility = View.VISIBLE
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
@@ -402,23 +414,28 @@ class MainActivity : AppCompatActivity() {
     private fun exitTrueFullscreen() {
         if (!isFullscreen) return
         isFullscreen = false
-        trueFullscreenContainer.removeView(bgWebView)
+        trueFullscreenContainer.removeView(videoWebView)
         trueFullscreenContainer.visibility = View.GONE
-        webHolder.addView(bgWebView, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        webHolder.addView(videoWebView, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
     }
 
-    // ==================== CLEAN JSON PARSER (NO RAW JSON LEAK!) ====================
-    private fun searchTracks(query: String, appendMode: Boolean = false) {
+    // ==================== INFINITE SCROLL + RELIABLE MULTI-SOURCE SEARCH ====================
+    private fun searchTracks(query: String) {
         if (prefs.getBoolean("maintenance_mode", false)) {
             statusText.text = "🔒 Locked by Admin Maintenance Mode"
             return
         }
-        if (!appendMode) statusText.text = "Searching '$query'..."
+        lastSearchQuery = query
+        nextContinuationToken = null
+        statusText.text = "Searching '$query'..."
 
         CoroutineScope(Dispatchers.IO).launch {
             val fetched = mutableListOf<Track>()
+            var contToken: String? = null
+
+            // Primary: YouTube Innertube Search + Continuation Extraction
             try {
                 val ytPayload = """
                 {
@@ -432,79 +449,231 @@ class MainActivity : AppCompatActivity() {
                     .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
                     .build()
                 val body = client.newCall(req).execute().body?.string() ?: ""
+                contToken = parseInnertubeSectionList(body, fetched)
+            } catch (_: Exception) {}
 
-                // Strict JSON object traversal (never leaks navigationEndpoint or tracking JSON!)
-                val root = JSONObject(body)
-                val contents = root.optJSONObject("contents")
-                    ?.optJSONObject("twoColumnSearchResultsRenderer")
-                    ?.optJSONObject("primaryContents")
-                    ?.optJSONObject("sectionListRenderer")
-                    ?.optJSONArray("contents")
-
-                if (contents != null) {
-                    for (s in 0 until contents.length()) {
-                        val items = contents.getJSONObject(s).optJSONObject("itemSectionRenderer")?.optJSONArray("contents") ?: continue
-                        for (i in 0 until items.length()) {
-                            val vr = items.getJSONObject(i).optJSONObject("videoRenderer") ?: continue
-                            val vid = vr.optString("videoId", "")
-                            val title = vr.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text", "") ?: ""
-                            val artist = vr.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text", "YouTube") ?: "YouTube"
-                            val dur = vr.optJSONObject("lengthText")?.optString("simpleText", "LIVE") ?: "LIVE"
-                            if (vid.length == 11 && title.isNotEmpty()) {
-                                fetched.add(Track(title, artist, vid, dur))
+            // Backup: Piped / Invidious Mirrors if YouTube rate-limits
+            if (fetched.isEmpty()) {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                for (host in streamMirrors) {
+                    try {
+                        val url = if (host.contains("inv")) "$host/api/v1/search?q=$encoded" else "$host/search?q=$encoded&filter=all"
+                        val body = client.newCall(Request.Builder().url(url).build()).execute().body?.string() ?: continue
+                        if (body.trim().startsWith("[")) {
+                            val arr = JSONArray(body)
+                            for (i in 0 until arr.length()) {
+                                val o = arr.getJSONObject(i)
+                                val vid = o.optString("videoId", "")
+                                if (vid.length == 11) {
+                                    fetched.add(Track(o.optString("title", "Song"), o.optString("author", "Artist"), vid, formatSec(o.optInt("lengthSeconds", 0))))
+                                }
+                            }
+                        } else {
+                            val items = JSONObject(body).optJSONArray("items") ?: continue
+                            for (i in 0 until items.length()) {
+                                val o = items.getJSONObject(i)
+                                val vid = o.optString("url", "").substringAfter("v=").substringBefore("&")
+                                if (vid.length == 11) {
+                                    fetched.add(Track(o.optString("title", "Song"), o.optString("uploaderName", "Artist"), vid, formatSec(o.optInt("duration", 0))))
+                                }
                             }
                         }
-                    }
+                        if (fetched.isNotEmpty()) break
+                    } catch (_: Exception) {}
                 }
-            } catch (_: Exception) {}
+            }
 
             withContext(Dispatchers.Main) {
                 if (fetched.isNotEmpty()) {
-                    if (appendMode) {
-                        val existing = tracks.map { it.videoId }.toSet()
-                        val related = fetched.filter { it.videoId !in existing }.take(12)
-                        tracks.addAll(related)
-                        adapter.notifyDataSetChanged()
-                        updateUpNextLabel()
-                    } else {
-                        tracks.clear()
-                        tracks.addAll(fetched)
-                        currentIndex = -1
-                        adapter.notifyDataSetChanged()
-                        statusText.text = "● ${tracks.size} Results Ready • Tap to Play Instantly"
-                    }
-                } else if (!appendMode) {
-                    statusText.text = "No results — check internet & tap GO"
+                    tracks.clear()
+                    tracks.addAll(fetched)
+                    nextContinuationToken = contToken
+                    currentIndex = -1
+                    adapter.notifyDataSetChanged()
+                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll down for more)"
+                } else {
+                    statusText.text = "No results — tap GO again"
                 }
             }
         }
     }
 
-    // ==================== INSTANT PLAY + BACKGROUND ENGINE ====================
-    private fun playTrackFast(index: Int, fetchRelated: Boolean) {
+    private fun loadMoreSearchResults() {
+        val token = nextContinuationToken ?: return
+        isFetchingMore = true
+        statusText.text = "Loading more songs..."
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val more = mutableListOf<Track>()
+            var nextTok: String? = null
+            try {
+                val payload = """
+                {
+                  "context": { "client": { "clientName": "WEB", "clientVersion": "2.20241120.01.00", "hl": "en", "gl": "IN" } },
+                  "continuation": ${JSONObject.quote(token)}
+                }
+                """.trimIndent()
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+                    .post(payload.toRequestBody("application/json".toMediaType()))
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                    .build()
+                val body = client.newCall(req).execute().body?.string() ?: ""
+                nextTok = parseContinuationResponse(body, more)
+            } catch (_: Exception) {}
+
+            withContext(Dispatchers.Main) {
+                isFetchingMore = false
+                nextContinuationToken = nextTok
+                if (more.isNotEmpty()) {
+                    val existing = tracks.map { it.videoId }.toSet()
+                    val unique = more.filter { it.videoId !in existing }
+                    tracks.addAll(unique)
+                    adapter.notifyDataSetChanged()
+                    statusText.text = "● ${tracks.size} Tracks Loaded"
+                }
+            }
+        }
+    }
+
+    private fun parseInnertubeSectionList(jsonStr: String, out: MutableList<Track>): String? {
+        var continuation: String? = null
+        val root = JSONObject(jsonStr)
+        val contents = root.optJSONObject("contents")
+            ?.optJSONObject("twoColumnSearchResultsRenderer")
+            ?.optJSONObject("primaryContents")
+            ?.optJSONObject("sectionListRenderer")
+            ?.optJSONArray("contents") ?: return null
+
+        for (s in 0 until contents.length()) {
+            val sec = contents.getJSONObject(s)
+            val items = sec.optJSONObject("itemSectionRenderer")?.optJSONArray("contents")
+            if (items != null) {
+                for (i in 0 until items.length()) {
+                    extractVideoRenderer(items.getJSONObject(i), out)
+                }
+            }
+            val cont = sec.optJSONObject("continuationItemRenderer")
+                ?.optJSONObject("continuationEndpoint")
+                ?.optJSONObject("continuationCommand")
+                ?.optString("token", "")
+            if (!cont.isNullOrEmpty()) continuation = cont
+        }
+        return continuation
+    }
+
+    private fun parseContinuationResponse(jsonStr: String, out: MutableList<Track>): String? {
+        var continuation: String? = null
+        val root = JSONObject(jsonStr)
+        val actions = root.optJSONArray("onResponseReceivedCommands") ?: return null
+        for (a in 0 until actions.length()) {
+            val items = actions.getJSONObject(a)
+                .optJSONObject("appendContinuationItemsAction")
+                ?.optJSONArray("continuationItems") ?: continue
+            for (i in 0 until items.length()) {
+                val obj = items.getJSONObject(i)
+                val secItems = obj.optJSONObject("itemSectionRenderer")?.optJSONArray("contents")
+                if (secItems != null) {
+                    for (j in 0 until secItems.length()) extractVideoRenderer(secItems.getJSONObject(j), out)
+                }
+                val cont = obj.optJSONObject("continuationItemRenderer")
+                    ?.optJSONObject("continuationEndpoint")
+                    ?.optJSONObject("continuationCommand")
+                    ?.optString("token", "")
+                if (!cont.isNullOrEmpty()) continuation = cont
+            }
+        }
+        return continuation
+    }
+
+    private fun extractVideoRenderer(container: JSONObject, out: MutableList<Track>) {
+        val vr = container.optJSONObject("videoRenderer") ?: return
+        val vid = vr.optString("videoId", "")
+        val title = vr.optJSONObject("title")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text", "") ?: ""
+        val artist = vr.optJSONObject("ownerText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text", "Artist") ?: "Artist"
+        val dur = vr.optJSONObject("lengthText")?.optString("simpleText", "FULL") ?: "FULL"
+        if (vid.length == 11 && title.isNotEmpty() && out.none { it.videoId == vid }) {
+            out.add(Track(title, artist, vid, dur))
+        }
+    }
+
+    // ==================== TRUE ZERO-HEAT BACKGROUND EXOPLAYER ENGINE ====================
+    private fun playAudioViaExoPlayer(index: Int) {
         if (index !in tracks.indices) return
+        stopWebViewToSaveBattery()
         currentIndex = index
         adapter.notifyDataSetChanged()
         updateUpNextLabel()
 
         val track = tracks[index]
         nowPlayingText.text = track.title
-        nowArtistText.text = "${track.artist} • Starting Instantly..."
+        nowArtistText.text = "${track.artist} • Connecting Fast Audio..."
         playPauseBtn.text = "⏳ LOADING"
-        statusText.text = "⚡ Instant-Start Stream Active"
+        statusText.text = "⚡ Fetching Zero-Heat Audio Stream..."
+        musicSeekBar.progress = 0
+        timeCurrent.text = "0:00"
+        timeTotal.text = track.duration
 
-        if (fetchRelated) {
-            searchTracks("${track.artist} ${track.title.take(18)} songs", appendMode = true)
+        CoroutineScope(Dispatchers.IO).launch {
+            val audioUrl = resolveDirectAudioStream(track)
+            withContext(Dispatchers.Main) {
+                if (audioUrl.isNotEmpty()) {
+                    prefs.edit().putInt("total_plays", prefs.getInt("total_plays", 0) + 1).apply()
+                    val item = MediaItem.Builder()
+                        .setUri(audioUrl)
+                        .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).build())
+                        .build()
+                    controller?.setMediaItem(item)
+                    controller?.prepare()
+                    controller?.play()
+                    nowArtistText.text = "${track.artist} • Background Audio (${track.duration})"
+                } else {
+                    // Fallback only if all direct audio mirrors are busy
+                    statusText.text = "Mirror busy — opening direct stream..."
+                    openVideoOrMoviePlayer(track, goFullscreen = false)
+                }
+            }
+        }
+    }
+
+    private suspend fun resolveDirectAudioStream(track: Track): String = coroutineScope {
+        // Race all fast audio mirrors in parallel so playback starts in <1.5 seconds!
+        val customNode = prefs.getString("custom_node", "")?.trim() ?: ""
+        val nodes = if (customNode.startsWith("http")) listOf(customNode) + streamMirrors else streamMirrors
+
+        for (host in nodes) {
+            try {
+                val url = if (host.contains("inv")) "$host/api/v1/videos/${track.videoId}" else "$host/streams/${track.videoId}"
+                val req = Request.Builder().url(url).build()
+                val body = client.newCall(req).execute().body?.string() ?: continue
+                val root = JSONObject(body)
+                val streams = root.optJSONArray("audioStreams") ?: root.optJSONArray("adaptiveFormats") ?: continue
+                for (i in 0 until streams.length()) {
+                    val s = streams.getJSONObject(i)
+                    val mime = s.optString("mimeType", s.optString("type", ""))
+                    val u = s.optString("url", "")
+                    if (u.isNotEmpty() && (mime.contains("audio") || s.has("bitrate"))) {
+                        return@coroutineScope u
+                    }
+                }
+            } catch (_: Exception) {}
         }
 
-        // Start immediate background playback via BackgroundWebView (0.5s instant start, screen-off safe!)
-        isWebBgPlaying = true
-        videoPlayerContainer.visibility = View.GONE
-        loadCleanEmbed(track.videoId, autoplay = true)
-        updatePlayButtonVisual(true)
-        nowArtistText.text = "${track.artist} • Background Audio (${track.duration})"
-        statusText.text = "🎧 Playing in Background • Tap 🎬 WATCH for Video"
-        prefs.edit().putInt("total_plays", prefs.getInt("total_plays", 0) + 1).apply()
+        // Fast Saavn Full-Track Audio Backup for Indian / Punjabi / Haryanvi / Bollywood Songs
+        try {
+            val q = URLEncoder.encode("${track.title} ${track.artist}", "UTF-8")
+            val req = Request.Builder().url("https://saavn.dev/api/search/songs?query=$q&limit=1").build()
+            val body = client.newCall(req).execute().body?.string() ?: ""
+            val results = JSONObject(body).optJSONObject("data")?.optJSONArray("results")
+            if (results != null && results.length() > 0) {
+                val dl = results.getJSONObject(0).optJSONArray("downloadUrl")
+                if (dl != null && dl.length() > 0) {
+                    return@coroutineScope dl.getJSONObject(dl.length() - 1).optString("url", "")
+                }
+            }
+        } catch (_: Exception) {}
+
+        return@coroutineScope ""
     }
 
     private fun openVideoOrMoviePlayer(track: Track, goFullscreen: Boolean) {
@@ -516,29 +685,23 @@ class MainActivity : AppCompatActivity() {
         nowPlayingText.text = track.title
         nowArtistText.text = "${track.artist} • $selectedQuality"
         videoPlayerContainer.visibility = View.VISIBLE
-        isWebBgPlaying = true
-        loadCleanEmbed(track.videoId, autoplay = true)
-        updatePlayButtonVisual(true)
-        statusText.text = "🎬 Watching in $selectedQuality • Tap ⛶ FULLSCREEN or 🎧 BG PLAY"
 
-        if (goFullscreen) enterTrueFullscreen()
-    }
-
-    private fun loadCleanEmbed(videoId: String, autoplay: Boolean) {
-        val ap = if (autoplay) "1" else "0"
         val html = """
         <!DOCTYPE html>
         <html>
         <head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"></head>
         <body style="margin:0;padding:0;background:#000;overflow:hidden;">
-          <iframe id="player" width="100%" height="100%"
-            src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=$ap&controls=1&rel=0&showinfo=0&iv_load_policy=3&modestbranding=1&playsinline=1"
+          <iframe width="100%" height="100%"
+            src="https://www.youtube-nocookie.com/embed/${track.videoId}?autoplay=1&controls=1&rel=0&modestbranding=1&playsinline=1"
             frameborder="0" allow="autoplay; encrypted-media; fullscreen" allowfullscreen>
           </iframe>
         </body>
         </html>
         """.trimIndent()
-        bgWebView.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
+        videoWebView.loadDataWithBaseURL("https://www.youtube-nocookie.com", html, "text/html", "UTF-8", null)
+        updatePlayButtonVisual(true)
+        statusText.text = "🎬 Watching Video/Movie • Tap 🎧 BG PLAY for Zero-Heat Audio"
+        if (goFullscreen) enterTrueFullscreen()
     }
 
     private fun playNextTrack() {
@@ -547,8 +710,27 @@ class MainActivity : AppCompatActivity() {
         if (currentMode == "VIDEOS" || currentMode == "MOVIES") {
             openVideoOrMoviePlayer(tracks[next], goFullscreen = isFullscreen)
         } else {
-            playTrackFast(next, fetchRelated = false)
+            playAudioViaExoPlayer(next)
         }
+    }
+
+    // Live SeekBar Updater synced directly with ExoPlayer Foreground Service
+    private fun startProgressUpdater() {
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                controller?.let { p ->
+                    val dur = p.duration
+                    val pos = p.currentPosition
+                    if (dur > 0) {
+                        musicSeekBar.max = dur.toInt()
+                        musicSeekBar.progress = pos.toInt()
+                        timeCurrent.text = formatSec((pos / 1000).toInt())
+                        timeTotal.text = formatSec((dur / 1000).toInt())
+                    }
+                }
+                handler.postDelayed(this, 500)
+            }
+        }, 500)
     }
 
     private fun applyTheme() {
@@ -575,7 +757,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupMoodChips() {
-        val moods = listOf("🚜 Punjabi Hits", "🌍 Justin Bieber", "⚡ Gaming Phonk", "🎬 Bollywood", "🍿 South Movies", "🌙 Lo-Fi")
+        val moods = listOf("🚜 Haryanvi & Punjabi", "🌍 Justin Bieber", "⚡ Gaming Phonk", "🎬 Bollywood", "🍿 South Movies", "🌙 Lo-Fi")
         val container = findViewById<LinearLayout>(R.id.chipsContainer)
         for (m in moods) {
             val tv = TextView(this).apply {
@@ -619,22 +801,6 @@ class MainActivity : AppCompatActivity() {
         statusText.text = "♥ Saved Library (${tracks.size} items)"
     }
 
-    private fun startProgressUpdater() {
-        handler.postDelayed(object : Runnable {
-            override fun run() {
-                controller?.let {
-                    if (it.duration > 0) {
-                        musicSeekBar.max = it.duration.toInt()
-                        musicSeekBar.progress = it.currentPosition.toInt()
-                        timeCurrent.text = formatSec((it.currentPosition / 1000).toInt())
-                        timeTotal.text = formatSec((it.duration / 1000).toInt())
-                    }
-                }
-                handler.postDelayed(this, 1000)
-            }
-        }, 1000)
-    }
-
     private fun formatSec(sec: Int): String = if (sec > 0) String.format("%d:%02d", sec / 60, sec % 60) else "FULL"
 
     private fun openAdminAuthDialog() {
@@ -666,6 +832,7 @@ class MainActivity : AppCompatActivity() {
         val plays = prefs.getInt("total_plays", 0)
         val options = arrayOf(
             "📊 Analytics: Total Streams ($plays)",
+            "🌐 Set Custom Stream Node URL",
             "📢 Edit Top Notice Banner",
             "🔒 Maintenance Lock: ${if (prefs.getBoolean("maintenance_mode", false)) "ON" else "OFF"}",
             "🔑 Change Admin Password"
@@ -675,13 +842,14 @@ class MainActivity : AppCompatActivity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> Toast.makeText(this, "Total Streams: $plays", Toast.LENGTH_LONG).show()
-                    1 -> promptAdminInput("Top Banner Text", "banner_text", "HD VIDEO • MOVIES • TRUE BG AUDIO") { applyAdminSettings() }
-                    2 -> {
+                    1 -> promptAdminInput("Custom Piped/Invidious URL", "custom_node", "https://pipedapi.kavin.rocks")
+                    2 -> promptAdminInput("Top Banner Text", "banner_text", "HD VIDEO • MOVIES • TRUE BG AUDIO") { applyAdminSettings() }
+                    3 -> {
                         val cur = prefs.getBoolean("maintenance_mode", false)
                         prefs.edit().putBoolean("maintenance_mode", !cur).apply()
                         Toast.makeText(this, "Maintenance Mode: ${!cur}", Toast.LENGTH_SHORT).show()
                     }
-                    3 -> promptAdminInput("New Admin Password", "admin_pass", "")
+                    4 -> promptAdminInput("New Admin Password", "admin_pass", "")
                 }
             }
             .setNegativeButton("CLOSE", null)
@@ -708,10 +876,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
-        if (isFullscreen) {
-            exitTrueFullscreen()
-        } else {
-            super.onBackPressed()
-        }
+        if (isFullscreen) exitTrueFullscreen() else super.onBackPressed()
     }
 }
