@@ -362,7 +362,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ==================== PARALLEL INSTANT STREAM RACING (< 1 SECOND START) ====================
+        // ==================== PARALLEL INSTANT STREAM RACING (ZERO AUTO-SKIP LOOP) ====================
     private fun playTrackInstant(index: Int, resumePos: Long = 0L) {
         if (index !in tracks.indices) return
         currentIndex = index
@@ -370,11 +370,12 @@ class MainActivity : AppCompatActivity() {
 
         val track = tracks[index]
         nowPlayingText.text = track.title
-        nowArtistText.text = "${track.artist} • Starting..."
+        nowArtistText.text = "${track.artist} • Loading..."
         fullTitleText.text = track.title
         fullArtistText.text = track.artist
         miniPlayPauseBtn.text = "⏳"
         fullPlayPauseBtn.text = "⏳"
+        statusText.text = "⚡ Fetching fast stream..."
 
         val nextIdx = (currentIndex + 1) % tracks.size
         upNextText.text = "⏭ Up Next: ${tracks[nextIdx].title}"
@@ -393,7 +394,6 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        // If direct instant URL is already attached (e.g. from fast audio search), play in 0.1s!
         if (!isVideoMode && track.directAudioUrl.isNotEmpty()) {
             startExoPlayerStream(track, track.directAudioUrl, resumePos)
             return
@@ -405,8 +405,10 @@ class MainActivity : AppCompatActivity() {
                 if (streamUrl.isNotEmpty()) {
                     startExoPlayerStream(track, streamUrl, resumePos)
                 } else {
-                    statusText.text = "Stream busy — skipping to next..."
-                    playNextTrack()
+                    // Stop auto-skipping! Let user know cleanly instead of looping through tracks
+                    updatePlayButtons(false)
+                    nowArtistText.text = "${track.artist} • Tap another song or switch SONG/VIDEO"
+                    statusText.text = "⚠️ Stream unavailable for this track — tap another song"
                 }
             }
         }
@@ -432,11 +434,49 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun raceMirrorsForFastestStream(track: Track, needVideo: Boolean): String = coroutineScope {
         val result = CompletableDeferred<String>()
-        val customNode = prefs.getString("custom_node", "")?.trim() ?: ""
-        val nodes = if (customNode.startsWith("http")) listOf(customNode) + streamMirrors else streamMirrors
+        val cleanTitle = track.title.replace(Regex("\\(.*?\\)|\\[.*?\\]|Official Video|Full Video|Lyrical|4K|HD", RegexOption.IGNORE_CASE), "").trim()
+        val q = URLEncoder.encode("$cleanTitle ${track.artist}", "UTF-8")
 
-        // Launch ALL mirrors simultaneously in parallel — first one to return wins!
-        val jobs = nodes.map { host ->
+        // 1. Live Working JioSaavn Full-Length 320kbps Audio APIs (Fastest & Never Rate-Limited)
+        val saavnApis = listOf(
+            "https://saavn.sumit.co/api/search/songs?query=$q&limit=3",
+            "https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=$q&limit=3",
+            "https://jiosaavn-api-2-harsh-patel.vercel.app/api/search/songs?query=$q&limit=3"
+        )
+        val saavnJobs = saavnApis.map { apiUrl ->
+            async(Dispatchers.IO) {
+                if (needVideo) return@async
+                try {
+                    val req = Request.Builder().url(apiUrl).header("User-Agent", "Mozilla/5.0").build()
+                    val body = client.newCall(req).execute().body?.string() ?: return@async
+                    val res = JSONObject(body).optJSONObject("data")?.optJSONArray("results") ?: return@async
+                    for (i in 0 until res.length()) {
+                        val dl = res.getJSONObject(i).optJSONArray("downloadUrl") ?: continue
+                        if (dl.length() > 0) {
+                            val stream = dl.getJSONObject(dl.length() - 1).optString("url", "")
+                            if (stream.startsWith("http")) {
+                                result.complete(stream)
+                                return@async
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 2. Live Working Piped & Invidious Mirrors (For Video Mode & Global Tracks)
+        val customNode = prefs.getString("custom_node", "")?.trim() ?: ""
+        val liveMirrors = listOf(
+            "https://pipedapi.adminforge.de",
+            "https://pipedapi.nosebs.ru",
+            "https://pipedapi.smnz.de",
+            "https://inv.nadeko.net",
+            "https://invidious.nerdvpn.de",
+            "https://invidious.jing.rocks"
+        )
+        val nodes = if (customNode.startsWith("http")) listOf(customNode) + liveMirrors else liveMirrors
+
+        val mirrorJobs = nodes.map { host ->
             async(Dispatchers.IO) {
                 try {
                     val url = if (host.contains("inv")) "$host/api/v1/videos/${track.videoId}" else "$host/streams/${track.videoId}"
@@ -448,7 +488,7 @@ class MainActivity : AppCompatActivity() {
                             val v = vids.getJSONObject(i)
                             val u = v.optString("url", "")
                             val vo = v.optBoolean("videoOnly", false)
-                            if (u.isNotEmpty() && !vo) { result.complete(u); return@async }
+                            if (u.startsWith("http") && !vo) { result.complete(u); return@async }
                         }
                     } else {
                         val auds = root.optJSONArray("audioStreams") ?: root.optJSONArray("adaptiveFormats") ?: return@async
@@ -456,7 +496,7 @@ class MainActivity : AppCompatActivity() {
                             val a = auds.getJSONObject(i)
                             val mime = a.optString("mimeType", a.optString("type", ""))
                             val u = a.optString("url", "")
-                            if (u.isNotEmpty() && (mime.contains("audio") || a.has("bitrate"))) {
+                            if (u.startsWith("http") && (mime.contains("audio") || a.has("bitrate"))) {
                                 result.complete(u); return@async
                             }
                         }
@@ -465,23 +505,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Also race Saavn direct high-speed audio API in parallel for Indian/Global hits
-        val saavnJob = async(Dispatchers.IO) {
-            if (needVideo) return@async
-            try {
-                val q = URLEncoder.encode("${track.title} ${track.artist}", "UTF-8")
-                val body = client.newCall(Request.Builder().url("https://saavn.dev/api/search/songs?query=$q&limit=1").build()).execute().body?.string() ?: return@async
-                val res = JSONObject(body).optJSONObject("data")?.optJSONArray("results") ?: return@async
-                if (res.length() > 0) {
-                    val dl = res.getJSONObject(0).optJSONArray("downloadUrl") ?: return@async
-                    if (dl.length() > 0) result.complete(dl.getJSONObject(dl.length() - 1).optString("url", ""))
-                }
-            } catch (_: Exception) {}
-        }
-
-        val winner = withTimeoutOrNull(4500) { result.await() } ?: ""
-        jobs.forEach { it.cancel() }
-        saavnJob.cancel()
+        val winner = withTimeoutOrNull(6500) { result.await() } ?: ""
+        saavnJobs.forEach { it.cancel() }
+        mirrorJobs.forEach { it.cancel() }
         winner
     }
 
