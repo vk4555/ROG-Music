@@ -1,26 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/fullscreenWrapper"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#070A12">
+    android:background="#06080F">
 
+    <!-- Main YouTube Music Style Feed -->
     <LinearLayout
         android:id="@+id/rootContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top Brand Header (5-Tap = Secret Admin Panel) -->
+        <!-- Top Header (Made in India • 5-Tap Admin) -->
         <LinearLayout
             android:id="@+id/topHeaderBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#0B101D"
+            android:background="#0B0F19"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="8dp">
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="10dp">
 
             <ImageView
                 android:layout_width="30dp"
@@ -31,41 +33,27 @@
                 android:id="@+id/brandHeaderTrigger"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.06"
-                    android:text="ROG STREAM PRO"
-                    android:textColor="#00F0FF"
-                    android:textSize="15sp"
+                    android:text="ROG MUSIC"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/announcementBanner"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="HD VIDEO • MOVIES • TRUE BG AUDIO"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
+                    android:text="🇮🇳 MADE IN INDIA • AD-FREE STREAM"
+                    android:textColor="#00F0FF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
             </LinearLayout>
-
-            <Button
-                android:id="@+id/qualityBtn"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginEnd="6dp"
-                android:backgroundTint="#1E293B"
-                android:paddingHorizontal="8dp"
-                android:text="⚙️ HD"
-                android:textColor="#00F0FF"
-                android:textSize="10sp"
-                android:textStyle="bold" />
 
             <Button
                 android:id="@+id/themeToggleBtn"
@@ -84,94 +72,52 @@
                 android:background="@drawable/bg_pill_cyan"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="5dp"
-                android:text="♥ SAVED"
+                android:text="♥ LIBRARY"
                 android:textColor="#00F0FF"
                 android:textSize="10sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Mode Tabs -->
+        <!-- Search Box -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:paddingHorizontal="12dp"
-            android:paddingTop="6dp">
-
-            <Button
-                android:id="@+id/tabMusicBtn"
-                android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_weight="1"
-                android:backgroundTint="#00F0FF"
-                android:text="🎵 MUSIC"
-                android:textColor="#050814"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/tabVideoBtn"
-                android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_marginHorizontal="6dp"
-                android:layout_weight="1"
-                android:backgroundTint="#1E293B"
-                android:text="🎬 VIDEOS"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/tabMoviesBtn"
-                android:layout_width="0dp"
-                android:layout_height="36dp"
-                android:layout_weight="1"
-                android:backgroundTint="#1E293B"
-                android:text="🍿 MOVIES"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <!-- Search Bar -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingHorizontal="12dp"
-            android:paddingTop="6dp">
+            android:paddingTop="8dp">
 
             <EditText
                 android:id="@+id/searchInput"
                 android:layout_width="0dp"
-                android:layout_height="42dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_card_neon"
-                android:hint="Search Songs, Artists, Full Hindi Movies..."
+                android:hint="Search songs, artists, Punjabi, Hindi, Movies..."
                 android:imeOptions="actionSearch"
                 android:inputType="text"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:textColor="#FFFFFF"
                 android:textColorHint="#64748B"
                 android:textSize="13sp" />
 
             <Button
                 android:id="@+id/searchBtn"
-                android:layout_width="60dp"
-                android:layout_height="42dp"
+                android:layout_width="64dp"
+                android:layout_height="44dp"
                 android:layout_marginStart="6dp"
                 android:backgroundTint="#FF1E56"
-                android:text="GO"
+                android:text="SEARCH"
                 android:textColor="#FFFFFF"
+                android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Mood Chips -->
+        <!-- YouTube Music Style Category Pills -->
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingHorizontal="12dp"
-            android:paddingVertical="5dp"
+            android:paddingVertical="8dp"
             android:scrollbars="none">
 
             <LinearLayout
@@ -181,77 +127,17 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
-        <!-- Clean Custom Video/Movie Player Box (No YouTube Logo Clutter + Fullscreen + BG Mode) -->
-        <FrameLayout
-            android:id="@+id/videoPlayerContainer"
-            android:layout_width="match_parent"
-            android:layout_height="220dp"
-            android:layout_marginHorizontal="12dp"
-            android:layout_marginBottom="4dp"
-            android:background="#000000"
-            android:visibility="gone">
-
-            <FrameLayout
-                android:id="@+id/webHolder"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent" />
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="top|end"
-                android:layout_margin="6dp"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/fullscreenBtn"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:layout_marginEnd="6dp"
-                    android:backgroundTint="#CC00F0FF"
-                    android:paddingHorizontal="10dp"
-                    android:text="⛶ FULLSCREEN"
-                    android:textColor="#050814"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-
-                <Button
-                    android:id="@+id/bgAudioModeBtn"
-                    android:layout_width="wrap_content"
-                    android:layout_height="32dp"
-                    android:backgroundTint="#CCFF1E56"
-                    android:paddingHorizontal="10dp"
-                    android:text="🎧 BG PLAY"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </FrameLayout>
-
-        <!-- Status + Up Next Bar -->
         <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:paddingHorizontal="14dp"
-            android:paddingBottom="2dp"
-            android:text="Ready • Instant Stream &amp; Background Audio"
+            android:paddingBottom="4dp"
+            android:text="Ready • Instant Background Engine"
             android:textColor="#34D399"
             android:textSize="11sp" />
 
-        <TextView
-            android:id="@+id/upNextText"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:paddingHorizontal="14dp"
-            android:paddingBottom="4dp"
-            android:text="⏭ Up Next: Auto-Queue Ready"
-            android:textColor="#FFAC41"
-            android:textSize="11sp" />
-
-        <!-- Thumbnail Feed List -->
+        <!-- Song / Movie Cards Feed -->
         <ListView
             android:id="@+id/songList"
             android:layout_width="match_parent"
@@ -261,26 +147,36 @@
             android:dividerHeight="6dp"
             android:paddingHorizontal="12dp" />
 
-        <!-- Bottom Player Deck -->
+        <!-- YouTube Music Floating Mini-Player Bar (Tap to Expand Full Screen Player!) -->
         <LinearLayout
-            android:id="@+id/bottomPlayerBar"
+            android:id="@+id/miniPlayerBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#0F172A"
+            android:background="#121829"
             android:orientation="vertical"
             android:paddingHorizontal="12dp"
             android:paddingTop="6dp"
             android:paddingBottom="8dp">
 
             <LinearLayout
+                android:id="@+id/expandPlayerTrigger"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
+                <ImageView
+                    android:id="@+id/miniThumbImg"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="#1E293B"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_launcher_rog" />
+
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:orientation="vertical">
 
@@ -290,7 +186,7 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="marquee"
                         android:singleLine="true"
-                        android:text="Tap any song or movie to play"
+                        android:text="Tap any song to play instantly"
                         android:textColor="#FFFFFF"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -301,141 +197,273 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="Background Audio Ready"
+                        android:text="Tap here for Full Screen Song / Video"
                         android:textColor="#00F0FF"
                         android:textSize="11sp" />
                 </LinearLayout>
 
                 <Button
-                    android:id="@+id/watchCurrentBtn"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="6dp"
-                    android:backgroundTint="#00F0FF"
-                    android:paddingHorizontal="10dp"
-                    android:text="🎬 WATCH"
-                    android:textColor="#050814"
-                    android:textSize="10sp"
+                    android:id="@+id/miniPlayPauseBtn"
+                    android:layout_width="76dp"
+                    android:layout_height="38dp"
+                    android:backgroundTint="#FF1E56"
+                    android:text="▶ PLAY"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <Button
-                    android:id="@+id/likeCurrentBtn"
-                    android:layout_width="38dp"
-                    android:layout_height="34dp"
+                    android:id="@+id/miniNextBtn"
+                    android:layout_width="44dp"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="6dp"
                     android:backgroundTint="#1E293B"
-                    android:padding="0dp"
-                    android:text="♥"
-                    android:textColor="#FF1E56"
-                    android:textSize="14sp" />
+                    android:text="⏭"
+                    android:textColor="#FFFFFF" />
             </LinearLayout>
 
-            <LinearLayout
+            <SeekBar
+                android:id="@+id/miniSeekBar"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="18dp"
+                android:layout_marginTop="4dp"
+                android:progressTint="#00F0FF"
+                android:thumbTint="#FF1E56" />
+        </LinearLayout>
+    </LinearLayout>
 
-                <TextView
-                    android:id="@+id/timeCurrent"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0:00"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
+    <!-- Full-Screen YouTube Music Now Playing Sheet (100% Native, Zero YouTube Branding) -->
+    <LinearLayout
+        android:id="@+id/fullNowPlayingSheet"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#070B14"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
 
-                <SeekBar
-                    android:id="@+id/musicSeekBar"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:progressTint="#00F0FF"
-                    android:thumbTint="#FF1E56" />
+        <!-- Top Sheet Bar -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/timeTotal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0:00"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
-            </LinearLayout>
+            <Button
+                android:id="@+id/collapseSheetBtn"
+                android:layout_width="44dp"
+                android:layout_height="38dp"
+                android:backgroundTint="#1E293B"
+                android:text="▼"
+                android:textColor="#FFFFFF" />
 
+            <!-- SONG | VIDEO Native Switcher (Like YouTube Music) -->
             <LinearLayout
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:gravity="center"
                 android:orientation="horizontal">
 
                 <Button
-                    android:id="@+id/shuffleBtn"
-                    android:layout_width="48dp"
-                    android:layout_height="36dp"
-                    android:backgroundTint="#1E293B"
-                    android:padding="0dp"
-                    android:text="SHF"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
-
-                <Button
-                    android:id="@+id/prevBtn"
-                    android:layout_width="52dp"
-                    android:layout_height="38dp"
-                    android:layout_marginStart="6dp"
-                    android:backgroundTint="#1E293B"
-                    android:text="⏮"
-                    android:textColor="#FFFFFF" />
-
-                <Button
-                    android:id="@+id/playPauseBtn"
-                    android:layout_width="112dp"
-                    android:layout_height="42dp"
-                    android:layout_marginHorizontal="8dp"
-                    android:backgroundTint="#FF1E56"
-                    android:text="▶ PLAY"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
+                    android:id="@+id/modeSongBtn"
+                    android:layout_width="86dp"
+                    android:layout_height="34dp"
+                    android:backgroundTint="#00F0FF"
+                    android:text="SONG"
+                    android:textColor="#050814"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <Button
-                    android:id="@+id/nextBtn"
-                    android:layout_width="52dp"
-                    android:layout_height="38dp"
-                    android:backgroundTint="#1E293B"
-                    android:text="⏭"
-                    android:textColor="#FFFFFF" />
-
-                <Button
-                    android:id="@+id/loopBtn"
-                    android:layout_width="48dp"
-                    android:layout_height="36dp"
+                    android:id="@+id/modeVideoBtn"
+                    android:layout_width="86dp"
+                    android:layout_height="34dp"
                     android:layout_marginStart="6dp"
                     android:backgroundTint="#1E293B"
-                    android:padding="0dp"
-                    android:text="LOOP"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
+                    android:text="VIDEO"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
             </LinearLayout>
+
+            <Button
+                android:id="@+id/landscapeBtn"
+                android:layout_width="44dp"
+                android:layout_height="38dp"
+                android:backgroundTint="#1E293B"
+                android:text="⛶"
+                android:textColor="#00F0FF" />
         </LinearLayout>
+
+        <!-- Native Media Display: Album Cover OR Native ExoPlayer Video (Zero WebView!) -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginVertical="16dp"
+            android:layout_weight="1"
+            android:background="#0F172A">
+
+            <ImageView
+                android:id="@+id/fullAlbumArt"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:src="@drawable/ic_launcher_rog" />
+
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/nativePlayerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone"
+                app:use_controller="false" />
+        </FrameLayout>
+
+        <!-- Song Info + Like -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/fullTitleText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="Song Title"
+                    android:textColor="#FFFFFF"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/fullArtistText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Artist Name"
+                    android:textColor="#94A3B8"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/fullLikeBtn"
+                android:layout_width="48dp"
+                android:layout_height="44dp"
+                android:backgroundTint="#1E293B"
+                android:text="♥"
+                android:textColor="#FF1E56"
+                android:textSize="18sp" />
+        </LinearLayout>
+
+        <!-- Full SeekBar + Timers -->
+        <SeekBar
+            android:id="@+id/fullSeekBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:progressTint="#00F0FF"
+            android:thumbTint="#FF1E56" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp">
+
+            <TextView
+                android:id="@+id/timeCurrent"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="0:00"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/timeTotal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0:00"
+                android:textColor="#94A3B8"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Main Controls -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/shuffleBtn"
+                android:layout_width="52dp"
+                android:layout_height="44dp"
+                android:backgroundTint="#1E293B"
+                android:text="SHF"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
+
+            <Button
+                android:id="@+id/prevBtn"
+                android:layout_width="60dp"
+                android:layout_height="50dp"
+                android:layout_marginStart="10dp"
+                android:backgroundTint="#1E293B"
+                android:text="⏮"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/fullPlayPauseBtn"
+                android:layout_width="76dp"
+                android:layout_height="64dp"
+                android:layout_marginHorizontal="14dp"
+                android:backgroundTint="#FF1E56"
+                android:text="⏸"
+                android:textColor="#FFFFFF"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/nextBtn"
+                android:layout_width="60dp"
+                android:layout_height="50dp"
+                android:backgroundTint="#1E293B"
+                android:text="⏭"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/loopBtn"
+                android:layout_width="52dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="10dp"
+                android:backgroundTint="#1E293B"
+                android:text="LOOP"
+                android:textColor="#94A3B8"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/upNextText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="⏭ Up Next: Ready"
+            android:textColor="#00F0FF"
+            android:textSize="12sp" />
     </LinearLayout>
-
-    <!-- True Fullscreen Container for Landscape Video & Movies -->
-    <FrameLayout
-        android:id="@+id/trueFullscreenContainer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#000000"
-        android:visibility="gone">
-
-        <Button
-            android:id="@+id/exitFullscreenBtn"
-            android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="14dp"
-            android:backgroundTint="#CCFF1E56"
-            android:text="✕ EXIT FULLSCREEN"
-            android:textColor="#FFFFFF"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </FrameLayout>
 </FrameLayout>
