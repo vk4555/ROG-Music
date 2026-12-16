@@ -171,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         durTv.setTextColor(Color.parseColor("#00F0FF"))
         durTv.setOnClickListener {
             upNextQueue.add(item)
-            Toast.makeText(this, "⏭ Play Next: ${item.title}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@MainActivity, "⏭ Play Next: ${item.title}", Toast.LENGTH_SHORT).show()
         }
 
                 val cached = thumbCache[item.artworkUrl]
@@ -475,12 +475,12 @@ class MainActivity : AppCompatActivity() {
             val insertPos = (currentIndex + 1).coerceIn(0, tracks.size)
             tracks.add(insertPos, nextCustom)
             adapter.notifyDataSetChanged()
-            playTrackAt(insertPos)
+            playQueueAt(insertPos)
             return
         }
         if (tracks.isEmpty()) return
         val nextIdx = if (isShuffle) tracks.indices.random() else (currentIndex + 1) % tracks.size
-        playTrackAt(nextIdx)
+        playQueueAt(nextIdx)
     }
 
     private fun toggleLandscape() {
