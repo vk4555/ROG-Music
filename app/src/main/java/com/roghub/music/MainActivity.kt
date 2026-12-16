@@ -116,6 +116,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        Thread.setDefaultUncaughtExceptionHandler { _, e ->
+            Looper.prepare()
+            Toast.makeText(applicationContext, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+            Looper.loop()
+        }
+
         setContentView(R.layout.activity_main)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -170,12 +177,6 @@ class MainActivity : AppCompatActivity() {
         videoWebPlayer.webChromeClient = WebChromeClient()
         videoWebPlayer.webViewClient = WebViewClient()
 
-        isDarkMode = prefs.getBoolean("dark_mode", true)
-        applyTheme()
-        applyAdminSettings()
-        applyAdminThemePreset(prefs.getString("ui_theme_preset", "Cyber Neon Cyan") ?: "Cyber Neon Cyan")
-        setupMoodChips()
-
         adapter = object : ArrayAdapter<Track>(this, R.layout.item_media_card, tracks) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = convertView ?: LayoutInflater.from(context).inflate(R.layout.item_media_card, parent, false)
@@ -188,7 +189,7 @@ class MainActivity : AppCompatActivity() {
                 val item = tracks[position]
                 cardRoot.setBackgroundColor(
                     if (position == currentIndex) Color.parseColor("#1B2845")
-                    else if (isDarkMode) Color.parseColor("#111827") else Color.WHITE
+                    else if (isDarkMode) Color.parseColor("#121826") else Color.WHITE
                 )
                 titleTv.text = item.title
                 titleTv.setTextColor(
@@ -218,6 +219,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
         songList.adapter = adapter
+
+        isDarkMode = prefs.getBoolean("dark_mode", true)
+        applyTheme()
+        applyAdminSettings()
+        applyAdminThemePreset(prefs.getString("ui_theme_preset", "Cyber Neon Cyan") ?: "Cyber Neon Cyan")
+        setupMoodChips()
 
         songList.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
@@ -344,8 +351,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         likedTabBtn.setOnClickListener { showLikedTracks() }
-        findViewById<TextView>(R.id.navHomeBtn).setOnClickListener { searchTracks("Top Punjabi & Hindi Hits 2026") }
-        findViewById<TextView>(R.id.navExploreBtn).setOnClickListener { searchTracks("Trending Viral Remixes & Bass Boosted") }
+        findViewById<TextView>(R.id.navHomeBtn)?.setOnClickListener { searchTracks("Top Punjabi & Hindi Hits 2026") }
+        findViewById<TextView>(R.id.navExploreBtn)?.setOnClickListener { searchTracks("Trending Viral Remixes & Bass Boosted") }
 
         val seekListener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -368,33 +375,33 @@ class MainActivity : AppCompatActivity() {
         val sessionToken = SessionToken(this, ComponentName(this, MusicPlaybackService::class.java))
         val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
         controllerFuture.addListener({
-            controller = controllerFuture.get()
-            nativePlayerView.player = controller
-            // Sync UI immediately without restarting or pausing active background audio when screen turns ON
-            updatePlayButtons(controller?.isPlaying == true)
-            controller?.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updatePlayButtons(isPlaying)
-                    if (isPlaying) statusText.text = "🎧 Background Notification Player Active"
-                }
-                override fun onPlaybackStateChanged(state: Int) {
-                    when (state) {
-                        Player.STATE_BUFFERING -> {
-                            miniPlayPauseBtn.text = "⏳"
-                            fullPlayPauseBtn.text = "⏳"
-                        }
-                        Player.STATE_READY -> updatePlayButtons(controller?.isPlaying == true)
-                        Player.STATE_ENDED -> playNextTrack()
-                        Player.STATE_IDLE -> updatePlayButtons(false)
+            try {
+                controller = controllerFuture.get()
+                nativePlayerView.player = controller
+                updatePlayButtons(controller?.isPlaying == true)
+                controller?.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        updatePlayButtons(isPlaying)
+                        if (isPlaying) statusText.text = "🎧 Background Notification Player Active"
                     }
-                }
-            })
+                    override fun onPlaybackStateChanged(state: Int) {
+                        when (state) {
+                            Player.STATE_BUFFERING -> {
+                                miniPlayPauseBtn.text = "⏳"
+                                fullPlayPauseBtn.text = "⏳"
+                            }
+                            Player.STATE_READY -> updatePlayButtons(controller?.isPlaying == true)
+                            Player.STATE_ENDED -> playNextTrack()
+                            Player.STATE_IDLE -> updatePlayButtons(false)
+                        }
+                    }
+                })
+            } catch (_: Exception) {}
         }, MoreExecutors.directExecutor())
     }
 
     override fun onResume() {
         super.onResume()
-        // Never touch or stop WebView/ExoPlayer on screen wake unless video mode is explicitly open
         if (!isVideoMode) {
             videoWebPlayer.visibility = View.GONE
             controller?.let { updatePlayButtons(it.isPlaying) }
@@ -418,7 +425,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun parseDurationToSec(dur: String): Int {
+    private fun parseDurationToSec(dur: String): Int {
         val parts = dur.split(":").mapNotNull { it.trim().toIntOrNull() }
         return when (parts.size) {
             3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
@@ -518,7 +525,6 @@ class MainActivity : AppCompatActivity() {
                 if (streamUrl.isNotEmpty()) {
                     startExoPlayerStream(track, streamUrl, resumePos)
                 } else {
-                    // For long 15-60 min playlists where audio-only mirrors are busy, auto-load full stream in player so entire 17:28 plays!
                     statusText.text = "⚡ Switching to Full-Length Stream Engine..."
                     isVideoMode = true
                     playTrackInstant(index, resumePos)
@@ -545,12 +551,11 @@ class MainActivity : AppCompatActivity() {
         statusText.text = "🎧 Playing in Background & Notification Bar"
     }
 
-        private suspend fun raceMirrorsForFastestStream(track: Track, expectedSec: Int = 0): String = coroutineScope {
+    private suspend fun raceMirrorsForFastestStream(track: Track, expectedSec: Int = 0): String = coroutineScope {
         val result = CompletableDeferred<String>()
         val customNode = prefs.getString("custom_node", "")?.trim() ?: ""
         val nodes = if (customNode.startsWith("http")) listOf(customNode) + streamMirrors else streamMirrors
 
-        // 1. Always try exact videoId full-length audio mirrors first (matches 17:28, 1:28:02 exact length!)
         val jobs = nodes.map { host ->
             async(Dispatchers.IO) {
                 try {
@@ -570,7 +575,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 2. Only use Saavn fallback if track is a standard single song (<= 7 mins), NOT a 17-min mashup!
         val saavnJob = async(Dispatchers.IO) {
             if (expectedSec > 420) return@async
             try {
@@ -636,7 +640,7 @@ class MainActivity : AppCompatActivity() {
         saavnPage = 1
         hasMoreSaavn = true
         nextContinuationToken = null
-        statusText.text = "Searching '$query'..."
+        statusText.text = "Searching '$query' across all catalogs..."
 
         CoroutineScope(Dispatchers.IO).launch {
             val combined = mutableListOf<Track>()
@@ -681,7 +685,7 @@ class MainActivity : AppCompatActivity() {
                     tracks.addAll(combined)
                     currentIndex = -1
                     adapter.notifyDataSetChanged()
-                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll down for more)"
+                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll down for infinite feed)"
                 } else {
                     statusText.text = "⚠️ No results — check network & tap GO"
                 }
@@ -828,21 +832,21 @@ class MainActivity : AppCompatActivity() {
         val searchBox = findViewById<EditText>(R.id.searchInput)
 
         if (isDarkMode) {
-            root.setBackgroundColor(Color.parseColor("#080B12"))
-            topBar.setBackgroundColor(Color.parseColor("#0B0F19"))
-            searchBox.setTextColor(Color.WHITE)
+            root?.setBackgroundColor(Color.parseColor("#080B12"))
+            topBar?.setBackgroundColor(Color.parseColor("#0B0F19"))
+            searchBox?.setTextColor(Color.WHITE)
             nowPlayingText.setTextColor(Color.WHITE)
         } else {
-            root.setBackgroundColor(Color.parseColor("#F1F5F9"))
-            topBar.setBackgroundColor(Color.parseColor("#FFFFFF"))
-            searchBox.setTextColor(Color.parseColor("#0F172A"))
+            root?.setBackgroundColor(Color.parseColor("#F1F5F9"))
+            topBar?.setBackgroundColor(Color.parseColor("#FFFFFF"))
+            searchBox?.setTextColor(Color.parseColor("#0F172A"))
             nowPlayingText.setTextColor(Color.parseColor("#0F172A"))
         }
     }
 
     private fun setupMoodChips() {
         val moods = listOf("🔥 Trending", "🚜 Punjabi", "⚡ Phonk", "🎬 Bollywood", "🍿 Full Movies", "🌍 English")
-        val container = findViewById<LinearLayout>(R.id.chipsContainer)
+        val container = findViewById<LinearLayout>(R.id.chipsContainer) ?: return
         for (m in moods) {
             val tv = TextView(this).apply {
                 text = m
@@ -903,7 +907,7 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-        private fun showAdvancedAdminDashboard() {
+    private fun showAdvancedAdminDashboard() {
         val plays = prefs.getInt("total_plays", 0)
         val isMaint = prefs.getBoolean("maintenance_mode", false)
         val scope = prefs.getString("admin_scope", "GLOBAL (All Users)") ?: "GLOBAL (All Users)"
@@ -949,7 +953,7 @@ class MainActivity : AppCompatActivity() {
                             }.show()
                     }
                     4 -> promptAdminInput("Custom Mirror URL", "custom_node", "https://pipedapi.adminforge.de")
-                    5 -> promptAdminInput("Top Banner Text ($scope)", "banner_text", "MADE BY VISHESH • ZERO ADS") { applyAdminSettings() }
+                    5 -> promptAdminInput("Top Banner Text ($scope)", "banner_text", "UNLIMITED HD STREAM • ZERO ADS") { applyAdminSettings() }
                     6 -> promptAdminInput("New Admin Password", "admin_pass", "PUBGBOSS")
                 }
             }
@@ -964,16 +968,16 @@ class MainActivity : AppCompatActivity() {
         when (preset) {
             "Crimson ROG Gaming" -> {
                 isDarkMode = true
-                root.setBackgroundColor(Color.parseColor("#12060A"))
-                topBar.setBackgroundColor(Color.parseColor("#1F0911"))
-                bottomNav.setBackgroundColor(Color.parseColor("#1F0911"))
+                root?.setBackgroundColor(Color.parseColor("#12060A"))
+                topBar?.setBackgroundColor(Color.parseColor("#1F0911"))
+                bottomNav?.setBackgroundColor(Color.parseColor("#1F0911"))
                 announcementBanner.setTextColor(Color.parseColor("#FF1E56"))
             }
             "Emerald Matrix" -> {
                 isDarkMode = true
-                root.setBackgroundColor(Color.parseColor("#04110B"))
-                topBar.setBackgroundColor(Color.parseColor("#081F15"))
-                bottomNav.setBackgroundColor(Color.parseColor("#081F15"))
+                root?.setBackgroundColor(Color.parseColor("#04110B"))
+                topBar?.setBackgroundColor(Color.parseColor("#081F15"))
+                bottomNav?.setBackgroundColor(Color.parseColor("#081F15"))
                 announcementBanner.setTextColor(Color.parseColor("#00E676"))
             }
             "Clean Daylight White" -> {
