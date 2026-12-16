@@ -71,6 +71,9 @@ class MainActivity : AppCompatActivity() {
     private var isLandscape = false
     private var isFetchingMore = false
     private var nextContinuationToken: String? = null
+    private var currentQuery = ""
+    private var saavnPage = 1
+    private var hasMoreSaavn = true
     private var tapCount = 0
     private var lastTapTime = 0L
 
@@ -81,7 +84,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nowArtistText: TextView
     private lateinit var fullTitleText: TextView
     private lateinit var fullArtistText: TextView
-    private lateinit var miniPlayPauseBtn: Button
+    private lateinit var miniPlayPauseBtn: TextView
     private lateinit var fullPlayPauseBtn: Button
     private lateinit var miniSeekBar: SeekBar
     private lateinit var fullSeekBar: SeekBar
@@ -117,21 +120,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         val searchInput = findViewById<EditText>(R.id.searchInput)
-        val searchBtn = findViewById<Button>(R.id.searchBtn)
+        val searchBtn = findViewById<TextView>(R.id.searchBtn)
         val songList = findViewById<ListView>(R.id.songList)
         val expandPlayerTrigger = findViewById<LinearLayout>(R.id.expandPlayerTrigger)
         val collapseSheetBtn = findViewById<Button>(R.id.collapseSheetBtn)
         val modeSongBtn = findViewById<Button>(R.id.modeSongBtn)
         val modeVideoBtn = findViewById<Button>(R.id.modeVideoBtn)
         val landscapeBtn = findViewById<Button>(R.id.landscapeBtn)
-        val miniNextBtn = findViewById<Button>(R.id.miniNextBtn)
+        val miniNextBtn = findViewById<TextView>(R.id.miniNextBtn)
         val prevBtn = findViewById<Button>(R.id.prevBtn)
         val nextBtn = findViewById<Button>(R.id.nextBtn)
         val loopBtn = findViewById<Button>(R.id.loopBtn)
         val shuffleBtn = findViewById<Button>(R.id.shuffleBtn)
         val fullLikeBtn = findViewById<Button>(R.id.fullLikeBtn)
         val likedTabBtn = findViewById<TextView>(R.id.likedTabBtn)
-        val themeToggleBtn = findViewById<Button>(R.id.themeToggleBtn)
+        val themeToggleBtn = findViewById<TextView>(R.id.themeToggleBtn)
         val brandHeaderTrigger = findViewById<LinearLayout>(R.id.brandHeaderTrigger)
 
         statusText = findViewById(R.id.statusText)
@@ -200,12 +203,11 @@ class MainActivity : AppCompatActivity() {
         }
         songList.adapter = adapter
 
-        // Infinite Scroll Listener
-        songList.setOnScrollListener(object : AbsListView.OnScrollListener {
+                songList.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
             override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
-                if (totalItemCount > 0 && (firstVisibleItem + visibleItemCount) >= totalItemCount - 4) {
-                    if (!isFetchingMore && !nextContinuationToken.isNullOrEmpty()) {
+                if (totalItemCount > 0 && (firstVisibleItem + visibleItemCount) >= totalItemCount - 5) {
+                    if (!isFetchingMore && (hasMoreSaavn || !nextContinuationToken.isNullOrEmpty())) {
                         loadMoreResults()
                     }
                 }
@@ -327,7 +329,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        likedTabBtn.setOnClickListener { showLikedTracks() }
+                likedTabBtn.setOnClickListener { showLikedTracks() }
+        findViewById<TextView>(R.id.navHomeBtn).setOnClickListener { searchTracks("Top Punjabi & Hindi Hits 2026") }
+        findViewById<TextView>(R.id.navExploreBtn).setOnClickListener { searchTracks("Trending Viral Remixes & Bass Boosted") }
 
         val seekListener = object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -525,45 +529,53 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { "" }
     }
 
-    private fun searchTracks(query: String) {
-        nextContinuationToken = null
-        statusText.text = "Searching '$query'..."
-        CoroutineScope(Dispatchers.IO).launch {
-            val fetched = mutableListOf<Track>()
+        private suspend fun fetchSaavnPage(query: String, page: Int): List<Track> {
+        val list = mutableListOf<Track>()
+        try {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val officialUrl = "https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=25&p=$page&q=$enc"
+            val req = Request.Builder()
+                .url(officialUrl)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36")
+                .build()
+            val body = client.newCall(req).execute().body?.string() ?: ""
+            val results = JSONObject(body).optJSONArray("results")
+            if (results != null) {
+                for (i in 0 until results.length()) {
+                    val item = results.getJSONObject(i)
+                    val title = item.optString("title", "")
+                        .replace("&quot;", "\"").replace("&amp;", "&").replace("&#039;", "'")
+                    val moreInfo = item.optJSONObject("more_info")
+                    val encMedia = moreInfo?.optString("encrypted_media_url", "") ?: ""
+                    val directAudio = if (encMedia.isNotEmpty()) decryptSaavnUrl(encMedia) else ""
+                    val durSec = moreInfo?.optString("duration", "0")?.toIntOrNull() ?: 0
+                    val durStr = if (durSec > 0) formatSec(durSec) else "320K"
+                    val artUrl = item.optString("image", "").replace("150x150", "500x500").replace("http://", "https://")
+                    val artist = item.optString("subtitle", "ROG Music").substringBefore(" - ")
 
-            // Engine 1: Official JioSaavn Direct API (Never down on Indian 5G networks, 320kbps HD audio)
-            try {
-                val enc = URLEncoder.encode(query, "UTF-8")
-                val officialUrl = "https://www.jiosaavn.com/api.php?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=web6dot0&n=30&p=1&q=$enc"
-                val req = Request.Builder()
-                    .url(officialUrl)
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0 Mobile Safari/537.36")
-                    .build()
-                val body = client.newCall(req).execute().body?.string() ?: ""
-                val results = JSONObject(body).optJSONArray("results")
-                if (results != null) {
-                    for (i in 0 until results.length()) {
-                        val item = results.getJSONObject(i)
-                        val title = item.optString("title", "")
-                            .replace("&quot;", "\"").replace("&amp;", "&").replace("&#039;", "'")
-                        val moreInfo = item.optJSONObject("more_info")
-                        val encMedia = moreInfo?.optString("encrypted_media_url", "") ?: ""
-                        val directAudio = if (encMedia.isNotEmpty()) decryptSaavnUrl(encMedia) else ""
-                        val durSec = moreInfo?.optString("duration", "0")?.toIntOrNull() ?: 0
-                        val durStr = if (durSec > 0) formatSec(durSec) else "320K"
-                        val artUrl = item.optString("image", "").replace("150x150", "500x500").replace("http://", "https://")
-                        val artist = item.optString("subtitle", "ROG Music").substringBefore(" - ")
-
-                        if (title.isNotEmpty() && directAudio.startsWith("http")) {
-                            fetched.add(Track(title, artist, item.optString("id", ""), durStr, directAudio, artUrl))
-                        }
+                    if (title.isNotEmpty() && directAudio.startsWith("http")) {
+                        list.add(Track(title, artist, item.optString("id", ""), durStr, directAudio, artUrl))
                     }
                 }
-            } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+        return list
+    }
 
-            // Engine 2: YouTube Innertube Fallback (For Movies, Videos & Global Tracks)
-            var contToken: String? = null
-            if (fetched.isEmpty()) {
+    private fun searchTracks(query: String) {
+        currentQuery = query
+        saavnPage = 1
+        hasMoreSaavn = true
+        nextContinuationToken = null
+        statusText.text = "Searching '$query' across all catalogs..."
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val combined = mutableListOf<Track>()
+
+            // Fetch JioSaavn Page 1 AND YouTube Innertube simultaneously so NO song or remix is ever missed!
+            val saavnDeferred = async { fetchSaavnPage(query, 1) }
+            val ytDeferred = async {
+                val ytList = mutableListOf<Track>()
                 try {
                     val ytPayload = """
                     {
@@ -577,55 +589,86 @@ class MainActivity : AppCompatActivity() {
                         .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
                         .build()
                     val body = client.newCall(req).execute().body?.string() ?: ""
-                    contToken = parseInnertubeSectionList(body, fetched)
+                    nextContinuationToken = parseInnertubeSectionList(body, ytList)
                 } catch (_: Exception) {}
+                ytList
+            }
+
+            val sRes = saavnDeferred.await()
+            val yRes = ytDeferred.await()
+            hasMoreSaavn = sRes.size >= 10
+
+            // Interleave official 320kbps tracks + YouTube remixes/videos without duplicates
+            combined.addAll(sRes)
+            val seenTitles = sRes.map { it.title.lowercase().take(18) }.toMutableSet()
+            for (yt in yRes) {
+                val key = yt.title.lowercase().take(18)
+                if (key !in seenTitles) {
+                    seenTitles.add(key)
+                    combined.add(yt)
+                }
             }
 
             withContext(Dispatchers.Main) {
-                if (fetched.isNotEmpty()) {
+                if (combined.isNotEmpty()) {
                     tracks.clear()
-                    tracks.addAll(fetched)
-                    nextContinuationToken = contToken
+                    tracks.addAll(combined)
                     currentIndex = -1
                     adapter.notifyDataSetChanged()
-                    statusText.text = "● ${tracks.size} Full HD Songs Ready • Tap to Play"
+                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll down for infinite feed)"
                 } else {
-                    statusText.text = "⚠️ No results — check network & tap SEARCH"
+                    statusText.text = "⚠️ No results — check network & tap GO"
                 }
             }
         }
     }
 
     private fun loadMoreResults() {
-        val token = nextContinuationToken ?: return
+        if (isFetchingMore) return
         isFetchingMore = true
+        statusText.text = "Loading more tracks..."
+
         CoroutineScope(Dispatchers.IO).launch {
-            val more = mutableListOf<Track>()
-            var nextTok: String? = null
-            try {
-                val payload = """
-                {
-                  "context": { "client": { "clientName": "WEB", "clientVersion": "2.20241120.01.00", "hl": "en", "gl": "IN" } },
-                  "continuation": ${JSONObject.quote(token)}
-                }
-                """.trimIndent()
-                val req = Request.Builder()
-                    .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
-                    .post(payload.toRequestBody("application/json".toMediaType()))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                    .build()
-                val body = client.newCall(req).execute().body?.string() ?: ""
-                nextTok = parseContinuationResponse(body, more)
-            } catch (_: Exception) {}
+            val extra = mutableListOf<Track>()
+
+            // 1. Load next JioSaavn page (p = 2, 3, 4...)
+            if (hasMoreSaavn && currentQuery.isNotEmpty()) {
+                saavnPage++
+                val nextPageItems = fetchSaavnPage(currentQuery, saavnPage)
+                if (nextPageItems.isEmpty()) hasMoreSaavn = false
+                extra.addAll(nextPageItems)
+            }
+
+            // 2. Also load next YouTube continuation batch
+            val token = nextContinuationToken
+            if (!token.isNullOrEmpty()) {
+                try {
+                    val payload = """
+                    {
+                      "context": { "client": { "clientName": "WEB", "clientVersion": "2.20241120.01.00", "hl": "en", "gl": "IN" } },
+                      "continuation": ${JSONObject.quote(token)}
+                    }
+                    """.trimIndent()
+                    val req = Request.Builder()
+                        .url("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+                        .post(payload.toRequestBody("application/json".toMediaType()))
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                        .build()
+                    val body = client.newCall(req).execute().body?.string() ?: ""
+                    nextContinuationToken = parseContinuationResponse(body, extra)
+                } catch (_: Exception) {}
+            }
 
             withContext(Dispatchers.Main) {
                 isFetchingMore = false
-                nextContinuationToken = nextTok
-                if (more.isNotEmpty()) {
-                    val existing = tracks.map { it.videoId }.toSet()
-                    tracks.addAll(more.filter { it.videoId !in existing })
+                if (extra.isNotEmpty()) {
+                    val existingIds = tracks.map { it.videoId + it.title }.toSet()
+                    val unique = extra.filter { (it.videoId + it.title) !in existingIds }
+                    tracks.addAll(unique)
                     adapter.notifyDataSetChanged()
-                    statusText.text = "● ${tracks.size} Tracks Loaded"
+                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll for more)"
+                } else {
+                    statusText.text = "● End of catalog (${tracks.size} tracks)"
                 }
             }
         }
