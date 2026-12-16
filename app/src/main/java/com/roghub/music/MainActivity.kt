@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
@@ -428,6 +429,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playQueueAt(index: Int) {
+        if (index !in tracks.indices) return
+        currentIndex = index
+        (listView.adapter as? ArrayAdapter<*>)?.notifyDataSetChanged()
         if (index !in tracks.indices) return
         if (prefs.getBoolean("maintenance_mode", false)) {
             statusText.text = "🔒 App is under Admin Maintenance Mode"
