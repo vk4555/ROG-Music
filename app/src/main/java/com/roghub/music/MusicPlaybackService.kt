@@ -23,7 +23,7 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationMs(12000, 30000, 250, 500)
+            .setBufferDurationsMs(12000, 30000, 250, 500)
             .build()
 
         val audioAttrs = AudioAttributes.Builder()

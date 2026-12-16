@@ -439,7 +439,6 @@ class MainActivity : AppCompatActivity() {
     private fun playQueueAt(index: Int) {
         if (index !in tracks.indices) return
         currentIndex = index
-        (listView.adapter as? ArrayAdapter<*>)?.notifyDataSetChanged()
         if (index !in tracks.indices) return
         if (prefs.getBoolean("maintenance_mode", false)) {
             statusText.text = "🔒 App is under Admin Maintenance Mode"
