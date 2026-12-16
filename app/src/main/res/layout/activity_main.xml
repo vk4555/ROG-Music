@@ -62,7 +62,7 @@
                 android:background="@drawable/bg_glass_card"
                 android:gravity="center"
                 android:text="☀️"
-                android:textSize="15sp" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <!-- Pill Search Bar -->
@@ -198,7 +198,7 @@
 
                 <TextView
                     android:id="@+id/miniPlayPauseBtn"
-                    android:layout_width="42dp"
+                    android:layout_width="54dp"
                     android:layout_height="36dp"
                     android:background="@drawable/bg_pill_cyan"
                     android:gravity="center"
@@ -351,6 +351,11 @@
                 android:layout_height="match_parent"
                 android:visibility="gone"
                 app:use_controller="false" />
+            <WebView
+                android:id="@+id/videoWebPlayer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
         </FrameLayout>
 
         <LinearLayout
