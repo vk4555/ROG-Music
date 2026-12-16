@@ -442,7 +442,8 @@
 
             <Button
                 android:id="@+id/shuffleBtn"
-                android:layout_width="52dp"
+                android:layout_width="64dp"
+                android:padding="0dp"
                 android:layout_height="44dp"
                 android:backgroundTint="#1E293B"
                 android:text="SHF"
@@ -481,7 +482,8 @@
 
             <Button
                 android:id="@+id/loopBtn"
-                android:layout_width="52dp"
+                android:layout_width="64dp"
+                android:padding="0dp"
                 android:layout_height="44dp"
                 android:layout_marginStart="10dp"
                 android:backgroundTint="#1E293B"

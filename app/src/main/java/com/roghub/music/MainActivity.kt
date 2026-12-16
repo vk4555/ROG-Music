@@ -173,6 +173,7 @@ class MainActivity : AppCompatActivity() {
         isDarkMode = prefs.getBoolean("dark_mode", true)
         applyTheme()
         applyAdminSettings()
+        applyAdminThemePreset(prefs.getString("ui_theme_preset", "Cyber Neon Cyan") ?: "Cyber Neon Cyan")
         setupMoodChips()
 
         adapter = object : ArrayAdapter<Track>(this, R.layout.item_media_card, tracks) {
@@ -417,8 +418,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+        private fun parseDurationToSec(dur: String): Int {
+        val parts = dur.split(":").mapNotNull { it.trim().toIntOrNull() }
+        return when (parts.size) {
+            3 -> parts[0] * 3600 + parts[1] * 60 + parts[2]
+            2 -> parts[0] * 60 + parts[1]
+            else -> 0
+        }
+    }
+
     private fun playTrackInstant(index: Int, resumePos: Long = 0L) {
         if (index !in tracks.indices) return
+        if (prefs.getBoolean("maintenance_mode", false)) {
+            statusText.text = "🔒 App is under Admin Maintenance Mode"
+            Toast.makeText(this, "🔒 Maintenance Mode Active", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val reqId = ++playRequestId
         activeStreamJob?.cancel()
 
@@ -427,12 +443,12 @@ class MainActivity : AppCompatActivity() {
 
         val track = tracks[index]
         nowPlayingText.text = track.title
-        nowArtistText.text = "${track.artist} • Loading..."
+        nowArtistText.text = "${track.artist} • Loading (${track.duration})..."
         fullTitleText.text = track.title
         fullArtistText.text = track.artist
         miniPlayPauseBtn.text = "⏳"
         fullPlayPauseBtn.text = "⏳"
-        statusText.text = "⚡ Loading ${track.title}..."
+        statusText.text = "⚡ Loading full track (${track.duration})..."
 
         val nextIdx = (currentIndex + 1) % tracks.size
         upNextText.text = "⏭ Up Next: ${tracks[nextIdx].title}"
@@ -481,7 +497,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Pure Audio Mode: keep WebView completely off so screen wake never interrupts ExoPlayer
         if (videoWebPlayer.visibility == View.VISIBLE) {
             videoWebPlayer.loadUrl("about:blank")
             videoWebPlayer.visibility = View.GONE
@@ -495,16 +510,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         activeStreamJob = CoroutineScope(Dispatchers.IO).launch {
-            val streamUrl = raceMirrorsForFastestStream(track)
+            val expectedSec = parseDurationToSec(track.duration)
+            val streamUrl = raceMirrorsForFastestStream(track, expectedSec)
             if (!isActive || reqId != playRequestId) return@launch
             withContext(Dispatchers.Main) {
                 if (reqId != playRequestId) return@withContext
                 if (streamUrl.isNotEmpty()) {
                     startExoPlayerStream(track, streamUrl, resumePos)
                 } else {
-                    updatePlayButtons(false)
-                    nowArtistText.text = "${track.artist} • Tap VIDEO tab above to watch"
-                    statusText.text = "⚠️ Audio mirror busy — tap VIDEO tab above"
+                    // For long 15-60 min playlists where audio-only mirrors are busy, auto-load full stream in player so entire 17:28 plays!
+                    statusText.text = "⚡ Switching to Full-Length Stream Engine..."
+                    isVideoMode = true
+                    playTrackInstant(index, resumePos)
                 }
             }
         }
@@ -528,11 +545,12 @@ class MainActivity : AppCompatActivity() {
         statusText.text = "🎧 Playing in Background & Notification Bar"
     }
 
-    private suspend fun raceMirrorsForFastestStream(track: Track): String = coroutineScope {
+        private suspend fun raceMirrorsForFastestStream(track: Track, expectedSec: Int = 0): String = coroutineScope {
         val result = CompletableDeferred<String>()
         val customNode = prefs.getString("custom_node", "")?.trim() ?: ""
         val nodes = if (customNode.startsWith("http")) listOf(customNode) + streamMirrors else streamMirrors
 
+        // 1. Always try exact videoId full-length audio mirrors first (matches 17:28, 1:28:02 exact length!)
         val jobs = nodes.map { host ->
             async(Dispatchers.IO) {
                 try {
@@ -552,8 +570,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // 2. Only use Saavn fallback if track is a standard single song (<= 7 mins), NOT a 17-min mashup!
+        val saavnJob = async(Dispatchers.IO) {
+            if (expectedSec > 420) return@async
+            try {
+                val items = fetchSaavnPage(track.title, 1)
+                if (items.isNotEmpty() && items[0].directAudioUrl.startsWith("http")) {
+                    result.complete(items[0].directAudioUrl)
+                }
+            } catch (_: Exception) {}
+        }
+
         val winner = withTimeoutOrNull(4500) { result.await() } ?: ""
         jobs.forEach { it.cancel() }
+        saavnJob.cancel()
         winner
     }
 
@@ -873,26 +903,90 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showAdvancedAdminDashboard() {
+        private fun showAdvancedAdminDashboard() {
         val plays = prefs.getInt("total_plays", 0)
+        val isMaint = prefs.getBoolean("maintenance_mode", false)
+        val scope = prefs.getString("admin_scope", "GLOBAL (All Users)") ?: "GLOBAL (All Users)"
+        val uiStyle = prefs.getString("ui_theme_preset", "Cyber Neon Cyan") ?: "Cyber Neon Cyan"
+
         val options = arrayOf(
-            "📊 Total Streams ($plays)",
-            "🌐 Custom Stream Mirror URL",
-            "📢 Edit Top Made-in-India Banner",
+            "📊 Total Streams Played: $plays",
+            "🔒 Maintenance Mode: ${if (isMaint) "ON (Locked)" else "OFF (Live)"}",
+            "🌍 Apply Changes Scope: $scope",
+            "🎨 UI Theme & Accent: $uiStyle",
+            "🌐 Set Custom Stream Mirror URL",
+            "📢 Edit Top App Notice Banner",
             "🔑 Change Admin Password"
         )
         AlertDialog.Builder(this)
-            .setTitle("⚡ ROG MUSIC — ADMIN PANEL")
+            .setTitle("⚡ ROG ADMIN PANEL (PUBGBOSS)")
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> Toast.makeText(this, "Total Streams: $plays", Toast.LENGTH_LONG).show()
-                    1 -> promptAdminInput("Custom Mirror URL", "custom_node", "https://pipedapi.adminforge.de")
-                    2 -> promptAdminInput("Top Banner Text", "banner_text", "UNLIMITED HD STREAM • ZERO ADS") { applyAdminSettings() }
-                    3 -> promptAdminInput("New Admin Password", "admin_pass", "")
+                    1 -> {
+                        val next = !isMaint
+                        prefs.edit().putBoolean("maintenance_mode", next).apply()
+                        statusText.text = if (next) "🔒 Maintenance Mode Enabled ($scope)" else "● App Live ($scope)"
+                        Toast.makeText(this, "Maintenance Mode: ${if (next) "ON" else "OFF"} ($scope)", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        val scopes = arrayOf("GLOBAL (All Users)", "ONLY FOR ME (Admin Device Only)")
+                        AlertDialog.Builder(this)
+                            .setTitle("🌍 Select Target Audience")
+                            .setItems(scopes) { _, sIdx ->
+                                prefs.edit().putString("admin_scope", scopes[sIdx]).apply()
+                                Toast.makeText(this, "Scope set to: ${scopes[sIdx]}", Toast.LENGTH_SHORT).show()
+                            }.show()
+                    }
+                    3 -> {
+                        val presets = arrayOf("Cyber Neon Cyan", "Crimson ROG Gaming", "Emerald Matrix", "Clean Daylight White")
+                        AlertDialog.Builder(this)
+                            .setTitle("🎨 Select UI Theme ($scope)")
+                            .setItems(presets) { _, pIdx ->
+                                prefs.edit().putString("ui_theme_preset", presets[pIdx]).apply()
+                                applyAdminThemePreset(presets[pIdx])
+                                Toast.makeText(this, "Applied '${presets[pIdx]}' for $scope", Toast.LENGTH_SHORT).show()
+                            }.show()
+                    }
+                    4 -> promptAdminInput("Custom Mirror URL", "custom_node", "https://pipedapi.adminforge.de")
+                    5 -> promptAdminInput("Top Banner Text ($scope)", "banner_text", "MADE BY VISHESH • ZERO ADS") { applyAdminSettings() }
+                    6 -> promptAdminInput("New Admin Password", "admin_pass", "PUBGBOSS")
                 }
             }
             .setNegativeButton("CLOSE", null)
             .show()
+    }
+
+    private fun applyAdminThemePreset(preset: String) {
+        val root = findViewById<LinearLayout>(R.id.rootContainer)
+        val topBar = findViewById<LinearLayout>(R.id.topHeaderBar)
+        val bottomNav = findViewById<LinearLayout>(R.id.bottomNavBar)
+        when (preset) {
+            "Crimson ROG Gaming" -> {
+                isDarkMode = true
+                root.setBackgroundColor(Color.parseColor("#12060A"))
+                topBar.setBackgroundColor(Color.parseColor("#1F0911"))
+                bottomNav.setBackgroundColor(Color.parseColor("#1F0911"))
+                announcementBanner.setTextColor(Color.parseColor("#FF1E56"))
+            }
+            "Emerald Matrix" -> {
+                isDarkMode = true
+                root.setBackgroundColor(Color.parseColor("#04110B"))
+                topBar.setBackgroundColor(Color.parseColor("#081F15"))
+                bottomNav.setBackgroundColor(Color.parseColor("#081F15"))
+                announcementBanner.setTextColor(Color.parseColor("#00E676"))
+            }
+            "Clean Daylight White" -> {
+                isDarkMode = false
+                applyTheme()
+            }
+            else -> {
+                isDarkMode = true
+                applyTheme()
+                announcementBanner.setTextColor(Color.parseColor("#00F0FF"))
+            }
+        }
+        adapter.notifyDataSetChanged()
     }
 
     private fun promptAdminInput(title: String, key: String, hintText: String, onDone: (() -> Unit)? = null) {
