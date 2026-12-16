@@ -99,6 +99,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        MusicPlaybackService.hasPlaylistItems = { tracks.isNotEmpty() }
+        MusicPlaybackService.onNextRequested = { runOnUiThread { playNextTrackSmart() } }
+        MusicPlaybackService.onPrevRequested = {
+            runOnUiThread {
+                val prev = if (currentIndex - 1 >= 0) currentIndex - 1 else tracks.lastIndex
+                if (prev in tracks.indices) playQueueAt(prev)
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
