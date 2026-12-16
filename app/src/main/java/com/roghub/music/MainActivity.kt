@@ -451,21 +451,9 @@ class MainActivity : AppCompatActivity() {
         currentIndex = index
         adapter.notifyDataSetChanged()
 
-        // Single-track on-demand streaming (saves ~90% mobile data vs pre-buffering 30 tracks)
-        val t = tracks[index]
-        val singleItem = MediaItem.Builder()
-            .setMediaId(t.videoId)
-            .setUri(t.directAudioUrl)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(t.title)
-                    .setArtist(t.artist)
-                    .setArtworkUri(if (t.artworkUrl.isNotEmpty()) Uri.parse(t.artworkUrl) else null)
-                    .build()
-            )
-            .build()
-        p.setMediaItem(singleItem)
-        p.repeatMode = if (isLoopOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        val mediaItems = buildMediaItemsFromTracks()
+        p.setMediaItems(mediaItems, index, 0L)
+        p.repeatMode = if (isLoopOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
         p.prepare()
         p.play()
         syncUiWithCurrentMediaItem()
@@ -549,18 +537,25 @@ class MainActivity : AppCompatActivity() {
                     val lang = item.optString("language", "").lowercase()
                     val qLower = query.lowercase()
                     val langOk = if (qLower.contains("haryanvi")) (lang == "haryanvi" || lang == "hindi" || lang.isEmpty()) else true
-                    val normTitle = title.lowercase().replace(Regex("\\(.*?\\)|\\[.*?\\]|-.*|title track|remix|slowed|reverb|lofi"), "").replace(Regex("[^a-z0-9]"), "")
-                    val alreadyHasSong = list.any {
-                        val existingNorm = it.title.lowercase().replace(Regex("\\(.*?\\)|\\[.*?\\]|-.*|title track|remix|slowed|reverb|lofi"), "").replace(Regex("[^a-z0-9]"), "")
-                        existingNorm.isNotEmpty() && existingNorm == normTitle
-                    }
-                    if (langOk && !alreadyHasSong && title.isNotEmpty() && directAudio.startsWith("http")) {
+                    if (langOk && title.isNotEmpty() && directAudio.startsWith("http")) {
                         list.add(Track(title, artist, item.optString("id", ""), durStr, directAudio, artUrl))
                     }
                 }
             }
         } catch (_: Exception) {}
-        return list
+        val qLow = query.lowercase()
+        val wantsRemix = qLow.contains("remix") || qLow.contains("slowed") || qLow.contains("lofi") || qLow.contains("mashup")
+        return if (wantsRemix) list else list.sortedBy { t ->
+            val tl = t.title.lowercase()
+            val al = t.artist.lowercase()
+            val isDerivative = tl.contains("slowed") || tl.contains("reverb") || tl.contains("remix") || tl.contains("lofi") || tl.contains("mashup") || tl.contains(" x ") || al.contains("muzzic") || al.contains("2ndmoonx")
+            val artistMatch = qLow.split(" ").any { w -> w.length > 2 && (al.contains(w) || tl.contains(w)) }
+            when {
+                !isDerivative && artistMatch -> 0
+                !isDerivative -> 1
+                else -> 2
+            }
+        }
     }
 
     private fun searchTracks(query: String) {
@@ -827,9 +822,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onBackPressed() {
+        val searchBox = findViewById<EditText>(R.id.searchInput)
         if (fullNowPlayingSheet.visibility == View.VISIBLE) {
             if (isLandscape) toggleLandscape()
             fullNowPlayingSheet.visibility = View.GONE
+        } else if (searchBox != null && searchBox.text.toString().trim().isNotEmpty()) {
+            searchBox.setText("")
+            searchTracks("Top Punjabi Hindi Hit Songs 2026")
+        } else if (currentQuery != "Top Punjabi Hindi Hit Songs 2026") {
+            searchTracks("Top Punjabi Hindi Hit Songs 2026")
         } else {
             super.onBackPressed()
         }

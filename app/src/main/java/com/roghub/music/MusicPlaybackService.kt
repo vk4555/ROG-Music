@@ -43,7 +43,15 @@ class MusicPlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
-                    onNextRequested?.invoke()
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                        player.play()
+                    } else if (player.mediaItemCount > 0) {
+                        player.seekTo(0, 0L)
+                        player.play()
+                    } else {
+                        onNextRequested?.invoke()
+                    }
                 }
             }
         })
