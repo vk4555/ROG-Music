@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
@@ -41,13 +42,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import android.util.Base64
 import java.net.URL
-import javax.crypto.Cipher
-import javax.crypto.spec.SecretKeySpec
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
 
 data class Track(
     val title: String,
@@ -61,8 +61,8 @@ data class Track(
 class MainActivity : AppCompatActivity() {
     private var controller: MediaController? = null
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(9, TimeUnit.SECONDS)
         .build()
 
     private val tracks = mutableListOf<Track>()
@@ -70,7 +70,6 @@ class MainActivity : AppCompatActivity() {
     private var currentIndex = -1
     private var playRequestId = 0L
     private var activeStreamJob: Job? = null
-    private lateinit var videoWebPlayer: WebView
     private var isVideoMode = false
     private var isDarkMode = true
     private var isLoopOne = false
@@ -101,16 +100,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var fullAlbumArt: ImageView
     private lateinit var miniThumbImg: ImageView
     private lateinit var nativePlayerView: PlayerView
+    private lateinit var videoWebPlayer: WebView
     private lateinit var announcementBanner: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("rog_music_admin", Context.MODE_PRIVATE) }
 
     private val streamMirrors = listOf(
-        "https://pipedapi.kavin.rocks",
         "https://pipedapi.adminforge.de",
         "https://pipedapi.nosebs.ru",
-        "https://piped-api.lunar.icu",
+        "https://pipedapi.smnz.de",
         "https://inv.nadeko.net",
         "https://invidious.nerdvpn.de"
     )
@@ -119,7 +118,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        // Request Notification Permission on Android 13+ so Lock Screen & Notification Player shows automatically
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
@@ -161,6 +159,8 @@ class MainActivity : AppCompatActivity() {
         miniThumbImg = findViewById(R.id.miniThumbImg)
         nativePlayerView = findViewById(R.id.nativePlayerView)
         videoWebPlayer = findViewById(R.id.videoWebPlayer)
+        announcementBanner = findViewById(R.id.announcementBanner)
+
         videoWebPlayer.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -169,7 +169,6 @@ class MainActivity : AppCompatActivity() {
         }
         videoWebPlayer.webChromeClient = WebChromeClient()
         videoWebPlayer.webViewClient = WebViewClient()
-        announcementBanner = findViewById(R.id.announcementBanner)
 
         isDarkMode = prefs.getBoolean("dark_mode", true)
         applyTheme()
@@ -219,7 +218,7 @@ class MainActivity : AppCompatActivity() {
         }
         songList.adapter = adapter
 
-                songList.setOnScrollListener(object : AbsListView.OnScrollListener {
+        songList.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, scrollState: Int) {}
             override fun onScroll(view: AbsListView?, firstVisibleItem: Int, visibleItemCount: Int, totalItemCount: Int) {
                 if (totalItemCount > 0 && (firstVisibleItem + visibleItemCount) >= totalItemCount - 5) {
@@ -230,40 +229,15 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        // Connect Foreground MediaSessionService (Zero Battery Setting Needed!)
-        val sessionToken = SessionToken(this, ComponentName(this, MusicPlaybackService::class.java))
-        val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
-        controllerFuture.addListener({
-            controller = controllerFuture.get()
-            nativePlayerView.player = controller
-                        controller?.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    updatePlayButtons(isPlaying)
-                    if (isPlaying) statusText.text = "🎧 Background Notification Player Active"
-                }
-                override fun onPlaybackStateChanged(state: Int) {
-                    when (state) {
-                        Player.STATE_BUFFERING -> {
-                            miniPlayPauseBtn.text = "⏳"
-                            fullPlayPauseBtn.text = "⏳"
-                        }
-                        Player.STATE_READY -> updatePlayButtons(controller?.isPlaying == true)
-                        Player.STATE_ENDED -> playNextTrack()
-                        Player.STATE_IDLE -> updatePlayButtons(false)
-                    }
-                }
-            })
-        }, MoreExecutors.directExecutor())
+        connectMediaController()
 
-        // Expand / Collapse YouTube Music Full Screen Player Sheet
         expandPlayerTrigger.setOnClickListener { fullNowPlayingSheet.visibility = View.VISIBLE }
         collapseSheetBtn.setOnClickListener {
             if (isLandscape) toggleLandscape()
             fullNowPlayingSheet.visibility = View.GONE
         }
 
-        // Native SONG (Audio) vs VIDEO Switcher inside Player Sheet (Zero YouTube Branding!)
-                modeSongBtn.setOnClickListener {
+        modeSongBtn.setOnClickListener {
             if (!isVideoMode) return@setOnClickListener
             isVideoMode = false
             modeSongBtn.setBackgroundColor(Color.parseColor("#00F0FF"))
@@ -284,18 +258,6 @@ class MainActivity : AppCompatActivity() {
             modeSongBtn.setBackgroundColor(Color.parseColor("#1E293B"))
             modeSongBtn.setTextColor(Color.WHITE)
             if (currentIndex in tracks.indices) playTrackInstant(currentIndex, resumePos = 0L)
-        }
-
-        modeVideoBtn.setOnClickListener {
-            if (isVideoMode) return@setOnClickListener
-            isVideoMode = true
-            modeVideoBtn.setBackgroundColor(Color.parseColor("#00F0FF"))
-            modeVideoBtn.setTextColor(Color.parseColor("#050814"))
-            modeSongBtn.setBackgroundColor(Color.parseColor("#1E293B"))
-            modeSongBtn.setTextColor(Color.WHITE)
-            fullAlbumArt.visibility = View.GONE
-            nativePlayerView.visibility = View.VISIBLE
-            if (currentIndex in tracks.indices) playTrackInstant(currentIndex, resumePos = controller?.currentPosition ?: 0L)
         }
 
         landscapeBtn.setOnClickListener { toggleLandscape() }
@@ -328,7 +290,7 @@ class MainActivity : AppCompatActivity() {
             fullNowPlayingSheet.visibility = View.VISIBLE
         }
 
-                val togglePlay = View.OnClickListener { v ->
+        val togglePlay = View.OnClickListener { v ->
             v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if (isVideoMode) {
                 val playing = fullPlayPauseBtn.text.toString() == "⏸"
@@ -380,7 +342,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-                likedTabBtn.setOnClickListener { showLikedTracks() }
+        likedTabBtn.setOnClickListener { showLikedTracks() }
         findViewById<TextView>(R.id.navHomeBtn).setOnClickListener { searchTracks("Top Punjabi & Hindi Hits 2026") }
         findViewById<TextView>(R.id.navExploreBtn).setOnClickListener { searchTracks("Trending Viral Remixes & Bass Boosted") }
 
@@ -401,6 +363,43 @@ class MainActivity : AppCompatActivity() {
         searchTracks("Punjabi & Hindi Hit Songs 2026")
     }
 
+    private fun connectMediaController() {
+        val sessionToken = SessionToken(this, ComponentName(this, MusicPlaybackService::class.java))
+        val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
+        controllerFuture.addListener({
+            controller = controllerFuture.get()
+            nativePlayerView.player = controller
+            // Sync UI immediately without restarting or pausing active background audio when screen turns ON
+            updatePlayButtons(controller?.isPlaying == true)
+            controller?.addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    updatePlayButtons(isPlaying)
+                    if (isPlaying) statusText.text = "🎧 Background Notification Player Active"
+                }
+                override fun onPlaybackStateChanged(state: Int) {
+                    when (state) {
+                        Player.STATE_BUFFERING -> {
+                            miniPlayPauseBtn.text = "⏳"
+                            fullPlayPauseBtn.text = "⏳"
+                        }
+                        Player.STATE_READY -> updatePlayButtons(controller?.isPlaying == true)
+                        Player.STATE_ENDED -> playNextTrack()
+                        Player.STATE_IDLE -> updatePlayButtons(false)
+                    }
+                }
+            })
+        }, MoreExecutors.directExecutor())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Never touch or stop WebView/ExoPlayer on screen wake unless video mode is explicitly open
+        if (!isVideoMode) {
+            videoWebPlayer.visibility = View.GONE
+            controller?.let { updatePlayButtons(it.isPlaying) }
+        }
+    }
+
     private fun toggleLandscape() {
         isLandscape = !isLandscape
         requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -408,20 +407,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePlayButtons(isPlaying: Boolean) {
         if (isPlaying) {
-            miniPlayPauseBtn.text = "⏸ PAUSE"
-            miniPlayPauseBtn.setBackgroundColor(Color.parseColor("#00C853"))
+            miniPlayPauseBtn.text = "⏸"
             fullPlayPauseBtn.text = "⏸"
             fullPlayPauseBtn.setBackgroundColor(Color.parseColor("#00C853"))
         } else {
-            miniPlayPauseBtn.text = "▶ PLAY"
-            miniPlayPauseBtn.setBackgroundColor(Color.parseColor("#FF1E56"))
+            miniPlayPauseBtn.text = "▶"
             fullPlayPauseBtn.text = "▶"
             fullPlayPauseBtn.setBackgroundColor(Color.parseColor("#FF1E56"))
         }
     }
 
-        // ==================== PARALLEL INSTANT STREAM RACING (ZERO AUTO-SKIP LOOP) ====================
-        private fun playTrackInstant(index: Int, resumePos: Long = 0L) {
+    private fun playTrackInstant(index: Int, resumePos: Long = 0L) {
         if (index !in tracks.indices) return
         val reqId = ++playRequestId
         activeStreamJob?.cancel()
@@ -457,8 +453,10 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
-        // If user is in VIDEO mode OR clicked a Full Movie (videoId is 11-char YouTube ID with no direct Saavn audio), play HD Video!
-        val isMovieOrVideo = isVideoMode || (track.directAudioUrl.isEmpty() && track.title.lowercase().let { it.contains("movie") || it.contains("full hindi") || it.contains("dubbed") })
+        val isMovieOrVideo = isVideoMode || (track.directAudioUrl.isEmpty() && track.title.lowercase().let {
+            it.contains("movie") || it.contains("full hindi") || it.contains("dubbed")
+        })
+
         if (isMovieOrVideo && track.videoId.length == 11) {
             isVideoMode = true
             controller?.pause()
@@ -483,9 +481,11 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // Audio Mode: Ensure WebView is stopped so only zero-heat ExoPlayer runs
-        videoWebPlayer.loadUrl("about:blank")
-        videoWebPlayer.visibility = View.GONE
+        // Pure Audio Mode: keep WebView completely off so screen wake never interrupts ExoPlayer
+        if (videoWebPlayer.visibility == View.VISIBLE) {
+            videoWebPlayer.loadUrl("about:blank")
+            videoWebPlayer.visibility = View.GONE
+        }
         nativePlayerView.visibility = View.GONE
         fullAlbumArt.visibility = View.VISIBLE
 
@@ -495,7 +495,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         activeStreamJob = CoroutineScope(Dispatchers.IO).launch {
-            val streamUrl = raceMirrorsForFastestStream(track, needVideo = false)
+            val streamUrl = raceMirrorsForFastestStream(track)
             if (!isActive || reqId != playRequestId) return@launch
             withContext(Dispatchers.Main) {
                 if (reqId != playRequestId) return@withContext
@@ -503,8 +503,8 @@ class MainActivity : AppCompatActivity() {
                     startExoPlayerStream(track, streamUrl, resumePos)
                 } else {
                     updatePlayButtons(false)
-                    nowArtistText.text = "${track.artist} • Tap VIDEO button above to watch"
-                    statusText.text = "⚠️ Audio-only mirror busy — tap VIDEO tab above to watch"
+                    nowArtistText.text = "${track.artist} • Tap VIDEO tab above to watch"
+                    statusText.text = "⚠️ Audio mirror busy — tap VIDEO tab above"
                 }
             }
         }
@@ -528,86 +528,36 @@ class MainActivity : AppCompatActivity() {
         statusText.text = "🎧 Playing in Background & Notification Bar"
     }
 
-    private suspend fun raceMirrorsForFastestStream(track: Track, needVideo: Boolean): String = coroutineScope {
+    private suspend fun raceMirrorsForFastestStream(track: Track): String = coroutineScope {
         val result = CompletableDeferred<String>()
-        val cleanTitle = track.title.replace(Regex("\\(.*?\\)|\\[.*?\\]|Official Video|Full Video|Lyrical|4K|HD", RegexOption.IGNORE_CASE), "").trim()
-        val q = URLEncoder.encode("$cleanTitle ${track.artist}", "UTF-8")
-
-        // 1. Live Working JioSaavn Full-Length 320kbps Audio APIs (Fastest & Never Rate-Limited)
-        val saavnApis = listOf(
-            "https://saavn.sumit.co/api/search/songs?query=$q&limit=3",
-            "https://jiosaavn-api-privatecvc2.vercel.app/search/songs?query=$q&limit=3",
-            "https://jiosaavn-api-2-harsh-patel.vercel.app/api/search/songs?query=$q&limit=3"
-        )
-        val saavnJobs = saavnApis.map { apiUrl ->
-            async(Dispatchers.IO) {
-                if (needVideo) return@async
-                try {
-                    val req = Request.Builder().url(apiUrl).header("User-Agent", "Mozilla/5.0").build()
-                    val body = client.newCall(req).execute().body?.string() ?: return@async
-                    val res = JSONObject(body).optJSONObject("data")?.optJSONArray("results") ?: return@async
-                    for (i in 0 until res.length()) {
-                        val dl = res.getJSONObject(i).optJSONArray("downloadUrl") ?: continue
-                        if (dl.length() > 0) {
-                            val stream = dl.getJSONObject(dl.length() - 1).optString("url", "")
-                            if (stream.startsWith("http")) {
-                                result.complete(stream)
-                                return@async
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-        }
-
-        // 2. Live Working Piped & Invidious Mirrors (For Video Mode & Global Tracks)
         val customNode = prefs.getString("custom_node", "")?.trim() ?: ""
-        val liveMirrors = listOf(
-            "https://pipedapi.adminforge.de",
-            "https://pipedapi.nosebs.ru",
-            "https://pipedapi.smnz.de",
-            "https://inv.nadeko.net",
-            "https://invidious.nerdvpn.de",
-            "https://invidious.jing.rocks"
-        )
-        val nodes = if (customNode.startsWith("http")) listOf(customNode) + liveMirrors else liveMirrors
+        val nodes = if (customNode.startsWith("http")) listOf(customNode) + streamMirrors else streamMirrors
 
-        val mirrorJobs = nodes.map { host ->
+        val jobs = nodes.map { host ->
             async(Dispatchers.IO) {
                 try {
                     val url = if (host.contains("inv")) "$host/api/v1/videos/${track.videoId}" else "$host/streams/${track.videoId}"
                     val body = client.newCall(Request.Builder().url(url).build()).execute().body?.string() ?: return@async
                     val root = JSONObject(body)
-                    if (needVideo) {
-                        val vids = root.optJSONArray("videoStreams") ?: root.optJSONArray("formatStreams") ?: return@async
-                        for (i in 0 until vids.length()) {
-                            val v = vids.getJSONObject(i)
-                            val u = v.optString("url", "")
-                            val vo = v.optBoolean("videoOnly", false)
-                            if (u.startsWith("http") && !vo) { result.complete(u); return@async }
-                        }
-                    } else {
-                        val auds = root.optJSONArray("audioStreams") ?: root.optJSONArray("adaptiveFormats") ?: return@async
-                        for (i in 0 until auds.length()) {
-                            val a = auds.getJSONObject(i)
-                            val mime = a.optString("mimeType", a.optString("type", ""))
-                            val u = a.optString("url", "")
-                            if (u.startsWith("http") && (mime.contains("audio") || a.has("bitrate"))) {
-                                result.complete(u); return@async
-                            }
+                    val auds = root.optJSONArray("audioStreams") ?: root.optJSONArray("adaptiveFormats") ?: return@async
+                    for (i in 0 until auds.length()) {
+                        val a = auds.getJSONObject(i)
+                        val mime = a.optString("mimeType", a.optString("type", ""))
+                        val u = a.optString("url", "")
+                        if (u.startsWith("http") && (mime.contains("audio") || a.has("bitrate"))) {
+                            result.complete(u); return@async
                         }
                     }
                 } catch (_: Exception) {}
             }
         }
 
-        val winner = withTimeoutOrNull(6500) { result.await() } ?: ""
-        saavnJobs.forEach { it.cancel() }
-        mirrorJobs.forEach { it.cancel() }
+        val winner = withTimeoutOrNull(4500) { result.await() } ?: ""
+        jobs.forEach { it.cancel() }
         winner
     }
 
-            private fun decryptSaavnUrl(encryptedUrl: String): String {
+    private fun decryptSaavnUrl(encryptedUrl: String): String {
         return try {
             val cipher = Cipher.getInstance("DES/ECB/PKCS5Padding")
             val keySpec = SecretKeySpec("38346591".toByteArray(Charsets.UTF_8), "DES")
@@ -618,7 +568,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { "" }
     }
 
-        private suspend fun fetchSaavnPage(query: String, page: Int): List<Track> {
+    private suspend fun fetchSaavnPage(query: String, page: Int): List<Track> {
         val list = mutableListOf<Track>()
         try {
             val enc = URLEncoder.encode(query, "UTF-8")
@@ -656,12 +606,10 @@ class MainActivity : AppCompatActivity() {
         saavnPage = 1
         hasMoreSaavn = true
         nextContinuationToken = null
-        statusText.text = "Searching '$query' across all catalogs..."
+        statusText.text = "Searching '$query'..."
 
         CoroutineScope(Dispatchers.IO).launch {
             val combined = mutableListOf<Track>()
-
-            // Fetch JioSaavn Page 1 AND YouTube Innertube simultaneously so NO song or remix is ever missed!
             val saavnDeferred = async { fetchSaavnPage(query, 1) }
             val ytDeferred = async {
                 val ytList = mutableListOf<Track>()
@@ -687,7 +635,6 @@ class MainActivity : AppCompatActivity() {
             val yRes = ytDeferred.await()
             hasMoreSaavn = sRes.size >= 10
 
-            // Interleave official 320kbps tracks + YouTube remixes/videos without duplicates
             combined.addAll(sRes)
             val seenTitles = sRes.map { it.title.lowercase().take(18) }.toMutableSet()
             for (yt in yRes) {
@@ -704,7 +651,7 @@ class MainActivity : AppCompatActivity() {
                     tracks.addAll(combined)
                     currentIndex = -1
                     adapter.notifyDataSetChanged()
-                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll down for infinite feed)"
+                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll down for more)"
                 } else {
                     statusText.text = "⚠️ No results — check network & tap GO"
                 }
@@ -719,8 +666,6 @@ class MainActivity : AppCompatActivity() {
 
         CoroutineScope(Dispatchers.IO).launch {
             val extra = mutableListOf<Track>()
-
-            // 1. Load next JioSaavn page (p = 2, 3, 4...)
             if (hasMoreSaavn && currentQuery.isNotEmpty()) {
                 saavnPage++
                 val nextPageItems = fetchSaavnPage(currentQuery, saavnPage)
@@ -728,7 +673,6 @@ class MainActivity : AppCompatActivity() {
                 extra.addAll(nextPageItems)
             }
 
-            // 2. Also load next YouTube continuation batch
             val token = nextContinuationToken
             if (!token.isNullOrEmpty()) {
                 try {
@@ -755,7 +699,7 @@ class MainActivity : AppCompatActivity() {
                     val unique = extra.filter { (it.videoId + it.title) !in existingIds }
                     tracks.addAll(unique)
                     adapter.notifyDataSetChanged()
-                    statusText.text = "● ${tracks.size} Tracks Loaded (Scroll for more)"
+                    statusText.text = "● ${tracks.size} Tracks Loaded"
                 } else {
                     statusText.text = "● End of catalog (${tracks.size} tracks)"
                 }
@@ -851,21 +795,16 @@ class MainActivity : AppCompatActivity() {
     private fun applyTheme() {
         val root = findViewById<LinearLayout>(R.id.rootContainer)
         val topBar = findViewById<LinearLayout>(R.id.topHeaderBar)
-        val miniBar = findViewById<LinearLayout>(R.id.miniPlayerBar)
         val searchBox = findViewById<EditText>(R.id.searchInput)
 
         if (isDarkMode) {
-            root.setBackgroundColor(Color.parseColor("#06080F"))
+            root.setBackgroundColor(Color.parseColor("#080B12"))
             topBar.setBackgroundColor(Color.parseColor("#0B0F19"))
-            miniBar.setBackgroundColor(Color.parseColor("#121829"))
-            searchBox.setBackgroundColor(Color.parseColor("#111827"))
             searchBox.setTextColor(Color.WHITE)
             nowPlayingText.setTextColor(Color.WHITE)
         } else {
             root.setBackgroundColor(Color.parseColor("#F1F5F9"))
             topBar.setBackgroundColor(Color.parseColor("#FFFFFF"))
-            miniBar.setBackgroundColor(Color.parseColor("#E2E8F0"))
-            searchBox.setBackgroundColor(Color.parseColor("#FFFFFF"))
             searchBox.setTextColor(Color.parseColor("#0F172A"))
             nowPlayingText.setTextColor(Color.parseColor("#0F172A"))
         }
@@ -895,7 +834,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun saveLikedTrack(t: Track) {
         val arr = JSONArray(prefs.getString("liked_songs", "[]"))
-        arr.put(JSONObject().put("title", t.title).put("artist", t.artist).put("id", t.videoId).put("dur", t.duration))
+        arr.put(JSONObject().put("title", t.title).put("artist", t.artist).put("id", t.videoId).put("dur", t.duration).put("url", t.directAudioUrl).put("art", t.artworkUrl))
         prefs.edit().putString("liked_songs", arr.toString()).apply()
     }
 
@@ -904,7 +843,7 @@ class MainActivity : AppCompatActivity() {
         tracks.clear()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            tracks.add(Track(o.getString("title"), o.getString("artist"), o.getString("id"), o.optString("dur", "♥")))
+            tracks.add(Track(o.getString("title"), o.getString("artist"), o.getString("id"), o.optString("dur", "♥"), o.optString("url", ""), o.optString("art", "")))
         }
         currentIndex = -1
         adapter.notifyDataSetChanged()
@@ -913,7 +852,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun formatSec(sec: Int): String = if (sec > 0) String.format("%d:%02d", sec / 60, sec % 60) else "0:00"
 
-        private fun openAdminAuthDialog() {
+    private fun openAdminAuthDialog() {
         val input = EditText(this).apply {
             hint = "Enter Admin Password"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -947,8 +886,8 @@ class MainActivity : AppCompatActivity() {
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> Toast.makeText(this, "Total Streams: $plays", Toast.LENGTH_LONG).show()
-                    1 -> promptAdminInput("Custom Mirror URL", "custom_node", "https://pipedapi.kavin.rocks")
-                    2 -> promptAdminInput("Top Banner Text", "banner_text", "🇮🇳 MADE IN INDIA • AD-FREE STREAM") { applyAdminSettings() }
+                    1 -> promptAdminInput("Custom Mirror URL", "custom_node", "https://pipedapi.adminforge.de")
+                    2 -> promptAdminInput("Top Banner Text", "banner_text", "UNLIMITED HD STREAM • ZERO ADS") { applyAdminSettings() }
                     3 -> promptAdminInput("New Admin Password", "admin_pass", "")
                 }
             }
